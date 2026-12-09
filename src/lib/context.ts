@@ -42,6 +42,8 @@ export interface WorkspaceRow {
   chat_events?: string | null;
   chatwoot_token_hash: string | null;
   chatwoot_base_url: string | null;
+  /** Chatwoot API access token for copying portal replies back. A credential: never rendered, never logged. */
+  chatwoot_api_token?: string | null;
   created_at: number;
 }
 

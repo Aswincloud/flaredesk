@@ -4,15 +4,18 @@ import { depsFrom, type Deps, type WorkspaceRow } from '../lib/context';
 import { randomToken, sha256Hex } from '../lib/crypto';
 import { scoped, type Scoped } from '../lib/db';
 import { rateLimit } from '../lib/ratelimit';
+import { validWebhookUrl } from '../lib/webhooks';
 import { EMAIL_RE, htmlToText, normEmail } from '../lib/text';
-import { addMessage, createTicket, getContact, type TicketRow } from '../lib/tickets';
+import { createPortalToken, portalUrl } from '../lib/portal';
+import { addMessage, createTicket, getContact, isPriority, type Priority, type TicketRow } from '../lib/tickets';
 
 // Chatwoot → flaredesk hand-off. Point a Chatwoot webhook (Settings →
 // Integrations → Webhooks) or an automation at /integrations/chatwoot/<token>.
 // We understand Chatwoot's `conversation_created` and `message_created` events,
 // plus a simple JSON shape for scripts:
 //   { "email": "...", "name": "...", "subject": "...", "body": "...",
-//     "conversation_id": 42, "conversation_url": "https://..." }
+//     "conversation_id": 42, "conversation_url": "https://...",
+//     "portal_link": true, "priority": "high" }
 // A conversation maps to one ticket via external_ref `chatwoot:<account>:<id>`.
 
 export async function createChatwootToken(ws: Scoped): Promise<string> {
@@ -38,6 +41,10 @@ export interface Normalized {
   direction: 'incoming' | 'outgoing' | 'note';
   senderName: string;
   url: string;
+  /** Simple JSON only: answer with a ticket-scoped portal link (for customers without email). */
+  portalLink?: boolean;
+  /** Simple JSON only: priority for a ticket created by this call. */
+  priority?: Priority;
 }
 
 /** Maps the supported payload shapes onto one structure, or null if we should ignore it. */
@@ -49,7 +56,11 @@ export function normalize(p: Json, baseUrl: string | null): Normalized | null {
 
   if (!event) {
     const conv = s(p['conversation_id']);
+    const priority = p['priority'];
     return {
+      ...(p['portal_link'] === true ? { portalLink: true } : {}),
+      // An unknown value is ignored rather than refused: a typo in a bot must not lose the ticket.
+      ...(isPriority(priority) ? { priority } : {}),
       kind: 'conversation',
       account,
       conversationId: conv,
@@ -106,7 +117,13 @@ export function normalize(p: Json, baseUrl: string | null): Normalized | null {
   return null;
 }
 
-export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json): Promise<{ action: string; ticket?: number }> {
+export interface ChatwootResult {
+  action: 'created' | 'appended' | 'exists' | 'ignored';
+  ticket?: number;
+  portal_url?: string;
+}
+
+export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json): Promise<ChatwootResult> {
   const n = normalize(payload, w.chatwoot_base_url);
   if (!n) return { action: 'ignored' };
   const ws = scoped(deps.env.DB, w.id);
@@ -115,9 +132,22 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
     ? await ws.first<TicketRow>("SELECT * FROM tickets WHERE workspace_id = ?1 AND external_ref = ?2 AND status != 'closed' ORDER BY created_at DESC LIMIT 1", ref)
     : null;
   const actorName = n.senderName || 'Chatwoot';
+  // A fresh ticket-scoped token on every call: the link opens this one ticket
+  // and nothing else of the contact, because whoever holds the conversation
+  // (a phone number, an Instagram handle) has never proven an email address.
+  // Earlier links keep working until they expire.
+  const withLink = async (r: { action: ChatwootResult['action']; ticket: TicketRow }): Promise<ChatwootResult> => {
+    const out: ChatwootResult = { action: r.action, ticket: r.ticket.number };
+    // Every ticket has a requester; a contact-less row would just get no link.
+    if (n.portalLink && r.ticket.contact_id) out.portal_url = portalUrl(deps.origin, await createPortalToken(ws, r.ticket.contact_id, r.ticket.id));
+    return out;
+  };
+  // "Link only": the bot wants the customer's link but has nothing to add.
+  // It must neither append an empty message nor open a ticket of its own.
+  const linkOnly = n.portalLink === true && !n.body;
 
   if (existing) {
-    if (n.kind === 'conversation' && !n.body) return { action: 'exists', ticket: existing.number };
+    if (n.kind === 'conversation' && !n.body) return withLink({ action: 'exists', ticket: existing });
     const contact = await getContact(ws, existing.contact_id);
     const r = await addMessage(deps, ws, w, existing, {
       body: n.body || '(empty message)',
@@ -128,8 +158,9 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
       // Chatwoot already delivered this message to the customer.
       silent: true,
     });
-    return { action: 'appended', ticket: r.ticket.number };
+    return withLink({ action: 'appended', ticket: r.ticket });
   }
+  if (linkOnly) return { action: 'ignored' };
   // Agents' replies and notes on a conversation we never saw: nothing to attach to.
   if (n.direction !== 'incoming') return { action: 'ignored' };
   if (!n.email && !n.phone && !n.name) return { action: 'ignored' };
@@ -138,12 +169,62 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
     body: n.body || '(conversation handed over from Chatwoot)',
     channel: 'chatwoot',
     contact: { email: EMAIL_RE.test(n.email) ? n.email : null, name: n.name || null, phone: n.phone || null },
+    // createTicket computes the SLA due times from this priority.
+    ...(n.priority ? { priority: n.priority } : {}),
     externalRef: ref,
     externalUrl: n.url || null,
     actor: { type: 'api', name: 'Chatwoot' },
     acknowledge: false,
   });
-  return { action: 'created', ticket: ticket.number };
+  return withLink({ action: 'created', ticket });
+}
+
+// ------------------------------------------------------------ flaredesk → Chatwoot
+
+/**
+ * The Chatwoot conversation a ticket came from. Account and conversation ids
+ * are digits only: the ref is built from caller-supplied JSON and ends up in
+ * a URL path.
+ */
+export function chatwootConversation(externalRef: string | null): { account: string; conversation: string } | null {
+  const m = /^chatwoot:(\d{1,12}):(\d{1,12})$/.exec(externalRef ?? '');
+  // Account 0 is our placeholder for "no account given"; Chatwoot has none.
+  return m && m[1] !== '0' ? { account: m[1]!, conversation: m[2]! } : null;
+}
+
+/** Chatwoot API access tokens are short base64-ish strings; anything else would only end up in a header. */
+export const validChatwootApiToken = (t: string): boolean => /^[A-Za-z0-9_-]{8,200}$/.test(t);
+
+/**
+ * Copies a requester's portal reply into the Chatwoot conversation as a
+ * PRIVATE note, so the bot / agents there see it without Chatwoot sending it
+ * to the customer a second time. Best effort: never throws, and the token
+ * never reaches a log line. Only portal replies come here; messages that
+ * arrived from Chatwoot are never sent back, so the two can't loop.
+ */
+export async function copyReplyToChatwoot(w: Pick<WorkspaceRow, 'chatwoot_base_url' | 'chatwoot_api_token'>, ticket: Pick<TicketRow, 'number' | 'external_ref'>, text: string): Promise<boolean> {
+  const conv = chatwootConversation(ticket.external_ref);
+  const base = (w.chatwoot_base_url ?? '').replace(/\/+$/, '');
+  const token = w.chatwoot_api_token ?? '';
+  // Same egress rules as webhooks (https, no internal hosts), checked again
+  // here in case the setting predates them.
+  if (!conv || !base || !token || !validWebhookUrl(base)) return false;
+  const url = `${base}/api/v1/accounts/${conv.account}/conversations/${conv.conversation}/messages`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      // A 30x must not bounce the token to another host.
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'flaredesk-chatwoot/1', api_access_token: token },
+      body: JSON.stringify({ content: `Customer replied on ticket #${ticket.number} via the ticket link:\n\n${text}`, message_type: 'outgoing', private: true }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) console.warn('chatwoot copy failed', new URL(base).hostname, `#${ticket.number}`, res.status);
+    return res.ok;
+  } catch (e) {
+    console.warn('chatwoot copy failed', new URL(base).hostname, `#${ticket.number}`, e instanceof Error ? e.name : 'error');
+    return false;
+  }
 }
 
 export const chatwoot = new Hono<{ Bindings: Env }>();
