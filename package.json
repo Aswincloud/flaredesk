@@ -13,8 +13,7 @@
     "seed:demo": "node scripts/seed-demo.mjs",
     "smoke": "node scripts/smoke.mjs",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "enrich:demo": "node scripts/enrich-demo.mjs",
-    "deploy:demo": "wrangler deploy -c wrangler.demo.jsonc && wrangler d1 migrations apply DB --remote -c wrangler.demo.jsonc"
+    "enrich:demo": "node scripts/enrich-demo.mjs"
   },
   "dependencies": {
     "hono": "^5.0.0",

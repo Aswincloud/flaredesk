@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Seeds a fresh flaredesk install over HTTP with fake demo data, exercising the
 // real flows (setup, settings, API, web form, portal). Usage:
-//   node scripts/seed-demo.mjs https://flaredesk-demo.<you>.workers.dev
+//   node scripts/seed-demo.mjs https://flaredesk.<you>.workers.dev
 // Owner credentials are written to ~/.flaredesk-demo-credentials (mode 600),
 // never to the repo. All names and addresses are fake (example.com).
 import { randomBytes } from 'node:crypto';

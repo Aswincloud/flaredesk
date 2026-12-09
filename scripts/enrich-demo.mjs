@@ -2,12 +2,12 @@
 // Adds the post-v0.1 features to an already seeded demo (macros, help-center
 // articles, a group, a rule, a saved view, CSAT ratings), through the real UI.
 // Idempotent: skips anything that already exists. All data is fake.
-//   node scripts/enrich-demo.mjs [https://flaredesk-demo.<you>.workers.dev]
+//   node scripts/enrich-demo.mjs [https://flaredesk.<you>.workers.dev]
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const BASE = (process.argv[2] || 'https://flaredesk-demo.aswincloud.workers.dev').replace(/\/+$/, '');
+const BASE = (process.argv[2] || 'https://flaredesk.aswincloud.workers.dev').replace(/\/+$/, '');
 const cred = readFileSync(join(homedir(), '.flaredesk-demo-credentials'), 'utf8');
 const EMAIL = /email: (\S+)/.exec(cred)[1];
 const PASSWORD = /password: (\S+)/.exec(cred)[1];

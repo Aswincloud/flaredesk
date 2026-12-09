@@ -12,8 +12,9 @@ email thread.
 [![CI](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk)
 
-A hosted demo runs at <https://flaredesk-demo.aswincloud.workers.dev> (sign-in by
-invitation for now; the screenshots below are taken from it).
+A hosted demo runs at <https://flaredesk.aswincloud.workers.dev> (sign-in by
+invitation for now; the screenshots below are taken from it). It is this
+repository's `main`, deployed on every push with the default configuration.
 
 ## Screenshots
 
@@ -153,8 +154,7 @@ deploys the Worker. Then apply the migrations (see step 4 below) and open the
 
 ### Two commands
 
-`wrangler.jsonc` is a ready-made configuration without any account-specific ids
-(`wrangler.demo.jsonc` is the maintainers' hosted demo; ignore it):
+`wrangler.jsonc` is a ready-made configuration without any account-specific ids:
 
 ```sh
 npm install && npx wrangler login

@@ -87,8 +87,10 @@ Decisions made while building unattended. Newest last.
     serialized attachments; identity comes from Worker-set headers only.
 31. **Two Wrangler configs**: `wrangler.jsonc` is the generic, id-free config
     that `npm run deploy` and the Deploy-to-Cloudflare button use (Wrangler
-    provisions the D1 database and R2 bucket). `wrangler.demo.jsonc` is bound
-    to the maintainers' hosted demo (`npm run deploy:demo`).
+    provisions the D1 database and R2 bucket). The hosted demo uses the same
+    config: Workers Builds deploys `main` on every push, passing its own
+    `PUBLIC_URL` on the command line, so the demo is exactly what a self-hoster
+    gets.
 32. **Two-factor (TOTP)**: RFC 6238 with WebCrypto, ±1 step, each step usable
     once (`totp_last_step`), 10 hashed one-time recovery codes. A correct
     password only creates a 5-minute, 5-attempt login challenge (`fd_mfa`

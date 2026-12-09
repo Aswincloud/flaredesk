@@ -6,7 +6,6 @@
 // Wrangler provisions the D1 database and R2 bucket named below on first
 // deploy (bindings without ids are created automatically), then the script
 // applies the migrations. Rename the Worker/database/bucket if you like.
-// (wrangler.demo.jsonc is the maintainers' hosted demo; ignore it.)
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "flaredesk",
