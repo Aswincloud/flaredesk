@@ -110,5 +110,7 @@ for developers and small support teams deciding whether to try it.
 - [x] Light/dark, 360–1600px with no overflow, CSP-clean (checked by `tools/shots.mjs`)
 - [x] SEO: meta, OG image, robots.txt, sitemap.xml, 404 page, `_headers`
 - [x] Screenshots in `site/screenshots/` (390 and 1440, light and dark)
-- [ ] Deploy `flaredesk-site`, verify the custom domain, headers and links
-- [ ] README website link, PR to main
+- [x] Deploy `flaredesk-site`; custom domain, headers and links verified (`tools/check-live.py`)
+- [x] README website link, PR to main (not merged)
+
+SITE-DONE
