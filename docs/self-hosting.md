@@ -127,3 +127,104 @@ off-Cloudflare copy.
 - Keep secrets in `wrangler secret`, never in `wrangler.jsonc`.
 - Use `https` webhook URLs (enforced) and verify signatures (see `docs/api.md`).
 - Rotate API keys from Settings → API keys if one leaks.
+- With SSO, keep the client secrets / `RELAY_SECRET` in `wrangler secret`, and
+  for Microsoft add the `email` and `xms_edov` optional claims (section 10).
+
+## 10. Optional: Single sign-on (Google / Microsoft)
+
+Agents can sign in with Google or Microsoft as well as with a password. Access
+stays invite-only: SSO signs people in as agents that already exist (or accepts
+an invite), it never creates accounts on its own. See the README's
+*Single sign-on* section for the policy and decision 41 in
+[decisions.md](decisions.md) for the reasoning.
+
+On your own install you normally use **direct mode**: you register an OAuth app
+with each provider you want, and flaredesk talks to them itself. (Broker mode,
+`AUTH_BROKER_URL` + `RELAY_SECRET`, is for installs that are registered with a
+central OAuth broker, such as the hosted demo.)
+
+First make sure `PUBLIC_URL` is set in `wrangler.jsonc` (e.g.
+`https://help.example.com`, no trailing slash). SSO stays off without it: the
+redirect URI is built from it, never from the request's Host header. The
+redirect URI for a provider is always
+
+```
+https://<host>/auth/sso/<provider>/callback      # <provider> = google or microsoft
+```
+
+### Google
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/), pick or
+   create a project, and go to **APIs & Services → OAuth consent screen**
+   (**Google Auth Platform** in newer consoles).
+2. Choose the audience: **Internal** if only your Google Workspace organization
+   should be able to use it, otherwise **External**. Fill in the app name and
+   support email. The only scopes needed are `openid`, `email` and `profile`
+   (non-sensitive, so no Google review is required). For **External**, publish
+   the app (status *In production*); while it is in *Testing*, only listed test
+   users can sign in.
+3. Go to **Credentials → Create credentials → OAuth client ID**, type **Web
+   application**. Under **Authorized redirect URIs** add
+   `https://<host>/auth/sso/google/callback`.
+4. Copy the client id and secret into flaredesk:
+
+   ```sh
+   # wrangler.jsonc → "vars": { "GOOGLE_CLIENT_ID": "1234-abc.apps.googleusercontent.com", … }
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+
+Google reports `email_verified` for every account; flaredesk only matches an
+account by email when it is `true`.
+
+### Microsoft (Entra ID)
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/) go to
+   **Identity → Applications → App registrations → New registration**.
+2. **Supported account types** decides who can sign in, and goes with
+   `MICROSOFT_TENANT_ID`:
+
+   | Account types | `MICROSOFT_TENANT_ID` |
+   | --- | --- |
+   | Accounts in this organizational directory only (single tenant) | your **Directory (tenant) ID** or domain, e.g. `contoso.onmicrosoft.com` (recommended for a company helpdesk) |
+   | Accounts in any organizational directory (multitenant) | `organizations` |
+   | Any organizational directory and personal Microsoft accounts | `common` (the default) |
+
+3. **Redirect URI**: platform **Web**, `https://<host>/auth/sso/microsoft/callback`.
+4. **Certificates & secrets → New client secret**. Copy the secret's **Value**
+   (not its ID) right away; note the expiry date and rotate it before then.
+5. **Token configuration → Add optional claim → ID**, tick **`email`** and
+   **`xms_edov`**, and accept the prompt to add the Microsoft Graph `email`
+   permission. **This step is required for email matching.** Microsoft's
+   `mail` field is free text that any tenant admin can set to anyone's
+   address; flaredesk trusts a Microsoft email only when the ID token carries
+   `xms_edov` = true (the tenant has proved it owns the email's domain). Without
+   these claims every Microsoft sign-in counts as *unverified*: it can't be
+   matched to an agent or accept an invite, but an agent can still link that
+   Microsoft account from **Account** after signing in with their password.
+6. **API permissions**: the default Microsoft Graph **User.Read** (delegated) is
+   all that is needed, plus `openid`, `email`, `profile`.
+7. Configure flaredesk:
+
+   ```sh
+   # wrangler.jsonc → "vars": { "MICROSOFT_CLIENT_ID": "<Application (client) ID>", "MICROSOFT_TENANT_ID": "<tenant id or common>", … }
+   npx wrangler secret put MICROSOFT_CLIENT_SECRET
+   ```
+
+### Then
+
+Deploy (`npx wrangler deploy`; migration `0049_sso.sql` adds the tables). The
+login page now shows a button per configured provider. Agents who already have
+an account can click it straight away if the provider vouches for the same email
+address; others link their account under **Account → Sign in with Google or
+Microsoft**. New teammates use the invite link as before and can accept it with
+SSO, as long as they sign in with the invited address.
+
+Optional: `SSO_STATE_SECRET` (32+ random characters, `openssl rand -base64 32`)
+keys the short-lived signed cookies used during sign-in. Without it the key is
+derived from the client secrets, so rotating a client secret only cancels
+sign-ins that are in progress at that moment.
+
+For local development put the same variables plus
+`PUBLIC_URL=http://localhost:8787` in `.dev.vars`, and register
+`http://localhost:8787/auth/sso/<provider>/callback` as an extra redirect URI
+(Google and Entra both allow plain http for localhost).

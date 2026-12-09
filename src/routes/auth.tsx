@@ -7,6 +7,8 @@ import { createSession, destroySession } from '../lib/session';
 import { countWorkspaces, createWorkspace, slugify, validSlug } from '../lib/workspace';
 import { Csrf, Flash, Layout } from '../views/layout';
 import { alertFailedSecondFactor, checkSecondFactor, currentChallenge, endChallenge, MAX_ATTEMPTS, startChallenge } from '../lib/mfa';
+import { ssoProviders, type SsoProvider } from '../lib/sso';
+import { SsoInviteButtons, SsoLinks } from '../views/sso';
 
 export const auth = new Hono<HonoEnv>();
 
@@ -75,12 +77,13 @@ auth.post('/setup', async (c) => {
   return c.redirect('/settings/start', 303);
 });
 
-function LoginPage({ csrf, error, email }: { csrf: string; error?: string; email?: string }) {
+export function LoginPage({ csrf, error, email, providers }: { csrf: string; error?: string | undefined; email?: string; providers: SsoProvider[] }) {
   return (
     <Layout title="Log in" csrf={csrf}>
       <section class="card narrow">
         <h1>Log in</h1>
         <Flash error={error} />
+        <SsoLinks providers={providers} />
         <form method="post" action="/login" class="stack">
           <Csrf token={csrf} />
           <label>
@@ -102,7 +105,7 @@ function LoginPage({ csrf, error, email }: { csrf: string; error?: string; email
 auth.get('/login', async (c) => {
   if (c.get('auth')) return c.redirect('/tickets', 303);
   if ((await countWorkspaces(c.env.DB)) === 0) return c.redirect('/setup', 303);
-  return c.html(<LoginPage csrf={c.get('csrf')} />);
+  return c.html(<LoginPage csrf={c.get('csrf')} providers={ssoProviders(c.env)} />);
 });
 
 auth.post('/login', async (c) => {
@@ -114,7 +117,7 @@ auth.post('/login', async (c) => {
   const okIp = await rateLimit(c.env.DB, '', `login-ip:${ip}`, 20, 15 * 60 * 1000);
   const okAcct = await rateLimit(c.env.DB, '', `login-acct:${email}`, 10, 15 * 60 * 1000);
   if (!okIp || !okAcct) {
-    return c.html(<LoginPage csrf={c.get('csrf')} error="Too many attempts. Try again in 15 minutes." email={email} />, 429);
+    return c.html(<LoginPage csrf={c.get('csrf')} error="Too many attempts. Try again in 15 minutes." email={email} providers={ssoProviders(c.env)} />, 429);
   }
   // Unscoped: login is how we discover which workspace the user belongs to.
   // The same email may exist in several workspaces; the first whose password
@@ -136,7 +139,7 @@ auth.post('/login', async (c) => {
     }
   }
   if (candidates.results.length === 0) await hashPassword(password); // keep timing similar
-  return c.html(<LoginPage csrf={c.get('csrf')} error="Wrong email or password." email={email} />, 401);
+  return c.html(<LoginPage csrf={c.get('csrf')} error="Wrong email or password." email={email} providers={ssoProviders(c.env)} />, 401);
 });
 
 function TwoFactorPage({ csrf, error }: { csrf: string; error?: string }) {
@@ -195,7 +198,7 @@ auth.post('/logout', async (c) => {
 
 // --- Invites -------------------------------------------------------------
 
-interface InviteRow {
+export interface InviteRow {
   id: string;
   workspace_id: string;
   email: string;
@@ -204,7 +207,7 @@ interface InviteRow {
   accepted_at: number | null;
 }
 
-async function findInvite(db: D1Database, token: string): Promise<InviteRow | null> {
+export async function findInvite(db: D1Database, token: string): Promise<InviteRow | null> {
   // Unscoped lookup by unguessable token hash; everything after is scoped.
   const inv = await db
     .prepare('SELECT id, workspace_id, email, role, expires_at, accepted_at FROM invites WHERE token_hash = ?1')
@@ -214,7 +217,7 @@ async function findInvite(db: D1Database, token: string): Promise<InviteRow | nu
   return inv;
 }
 
-function InvitePage({ csrf, invite, token, error }: { csrf: string; invite: InviteRow; token: string; error?: string }) {
+export function InvitePage({ csrf, invite, token, error, providers }: { csrf: string; invite: InviteRow; token: string; error?: string; providers: SsoProvider[] }) {
   return (
     <Layout title="Join workspace" csrf={csrf}>
       <section class="card narrow">
@@ -223,6 +226,7 @@ function InvitePage({ csrf, invite, token, error }: { csrf: string; invite: Invi
           You were invited as <strong>{invite.role}</strong> ({invite.email}).
         </p>
         <Flash error={error} />
+        <SsoInviteButtons providers={providers} token={token} csrf={csrf} />
         <form method="post" action={`/invite/${token}`} class="stack">
           <Csrf token={csrf} />
           <label>
@@ -242,7 +246,7 @@ auth.get('/invite/:token', async (c) => {
   const token = c.req.param('token');
   const invite = await findInvite(c.env.DB, token);
   if (!invite) return c.text('This invite link is invalid or has expired.', 404);
-  return c.html(<InvitePage csrf={c.get('csrf')} invite={invite} token={token} />);
+  return c.html(<InvitePage csrf={c.get('csrf')} invite={invite} token={token} providers={ssoProviders(c.env)} />);
 });
 
 auth.post('/invite/:token', async (c) => {
@@ -254,7 +258,7 @@ auth.post('/invite/:token', async (c) => {
   const password = typeof b['password'] === 'string' ? b['password'] : '';
   if (!name || password.length < MIN_PASSWORD) {
     return c.html(
-      <InvitePage csrf={c.get('csrf')} invite={invite} token={token} error={`Name is required and the password needs ${MIN_PASSWORD}+ characters.`} />,
+      <InvitePage csrf={c.get('csrf')} invite={invite} token={token} error={`Name is required and the password needs ${MIN_PASSWORD}+ characters.`} providers={ssoProviders(c.env)} />,
       400,
     );
   }

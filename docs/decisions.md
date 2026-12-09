@@ -161,3 +161,63 @@ Decisions made while building unattended. Newest last.
 - **UI revamp, tests**: one assertion changed (`views.test.ts`: a saved view
     is now marked with a star icon instead of the "★" character). Markup other
     tests pin (`class="topbar"`, `bell-count`, the organization badge) was kept.
+41. **Single sign-on (Google / Microsoft)** via the MIT package
+    `@aswincloud/auth`, in broker mode (`AUTH_BROKER_URL` + `RELAY_SECRET`) or
+    direct mode (the install's own OAuth apps). The policy, security first:
+    - **SSO never creates agents.** A helpdesk's access is given by an admin's
+      invite. Unknown emails get "ask an admin for an invite"; no row is written.
+    - **Matching**: first by `(provider, provider_user_id)` across workspaces
+      (`user_identities`, migration 0049); only when nothing is linked, by the
+      lowercased email, and **only if the provider verified it**, after which
+      the identity is linked. An unverified email (e.g. Microsoft without the
+      `xms_edov` claim, whose `mail` field any tenant admin can set) never
+      matches or links by email; an identity already linked still signs in. A
+      person linked in one workspace is not also matched by email in another
+      (the spec's "first …, else …"); they link there from the account page.
+      If the broker omits the provider id, the verified email is the key
+      (`email:<address>`); an unverified relay without an id is refused.
+    - **Several workspaces** match → a picker. The candidates are in a signed,
+      5-minute, HttpOnly cookie; the CSRF-protected POST can only choose from
+      it, and membership is checked again on the way in.
+    - **Same gates as passwords**: only current members (removal deletes the
+      member's identities too), collaborators allowed, TOTP users go through
+      the existing `/login/2fa` challenge, and the session is rotated.
+    - **Invites** can be accepted with SSO only when the provider's *verified*
+      email equals the invited address. The new agent's name is the email's
+      local part (invites carry no name) and the password hash is
+      `sso-only$<random>`, which `verifyPassword` never accepts; "Forgot your
+      password?" sets a real one.
+    - **Linking** from the account page asks for the current password (a stolen
+      session cookie must not be able to add a lasting way in); agents without
+      a password may link only from a session under 15 minutes old. The intent
+      is bound to the session id that started it, links only to that agent,
+      is refused if the identity belongs to another agent in the workspace,
+      and mails the agent a notice. The identity's email may differ from the
+      account's (it is keyed by the provider id, and the agent just proved who
+      they are), and may be unverified for the same reason.
+    - **Unlinking the last sign-in method is refused** (not just warned about)
+      when the agent has no usable password: they'd be locked out with only a
+      reset email to get back, which they may not know about.
+    - **Flow state** is our own signed cookie (`fd_sso`, 10 min, HttpOnly,
+      Secure, SameSite=Lax) holding the nonce, provider and intent. Its key is
+      `SSO_STATE_SECRET` if set, else HMAC-derived from `RELAY_SECRET` or the
+      client secrets with a fixed label, so self-hosters need no extra secret.
+      In direct mode the package's own signed state cookie (`fd_sso_state`)
+      covers CSRF on the provider round trip.
+    - **Relays** live 120 s and the broker doesn't burn them, so each accepted
+      nonce is recorded in `sso_used_nonces` (install-wide, cleaned by cron)
+      and a second use is refused; the nonce must equal the cookie's and the
+      relay's provider the path's.
+    - **URLs**: the callback is built from `PUBLIC_URL` only; SSO is off without
+      it. After the callback we only ever redirect to fixed local paths.
+    - **Providers shown in broker mode**: always Google and Microsoft, rather
+      than asking the broker's provider list on every login page: no network
+      call or cache to keep, and a provider the broker lacks still ends in a
+      clear error on the login page.
+    - **Audit**: `sso.login`, `sso.link`, `sso.unlink`, `sso.invite`,
+      `sso.login_denied`, `sso.link_denied`, `sso.link_failed` and
+      `sso.invite_denied` go to the workspace's audit log (provider and email,
+      never tokens). Denials before any workspace is known (unknown or
+      unverified email, bad or replayed relay) are logged to the Worker log
+      with the email's domain only.
+    - No SSO-only enforcement per workspace yet; passwords keep working.

@@ -16,6 +16,8 @@ import { MIN_PASSWORD } from './auth';
 import { EMAIL_KINDS, wantsEmail } from '../lib/notify';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../lib/totp';
 import { checkSecondFactor, freshRecoveryCodes, startChallenge } from '../lib/mfa';
+import { accountSsoMessage, hasUsablePassword, ssoProviders } from '../lib/sso';
+import { SsoCard, type LinkedIdentity } from '../views/sso';
 
 // Own-account management (name, password, other sessions) and password reset
 // by email. Reset links are one-time, valid for an hour, stored hashed, and a
@@ -115,6 +117,7 @@ function AccountPage({
   twofa,
   emailOff,
   digest,
+  sso,
 }: {
   c: AppContext;
   error?: string | undefined;
@@ -124,6 +127,7 @@ function AccountPage({
   twofa: TwoFactorState;
   emailOff: string | null;
   digest: boolean;
+  sso: { identities: LinkedIdentity[]; hasPassword: boolean };
 }) {
   const auth = c.get('auth');
   return (
@@ -212,6 +216,7 @@ function AccountPage({
           </div>
         </form>
       </section>
+      <SsoCard csrf={c.get('csrf')} providers={ssoProviders(c.env)} identities={sso.identities} hasPassword={sso.hasPassword} />
       <TwoFactorCard c={c} s={twofa} />
       <section class="card narrow">
         <h2>Sessions</h2>
@@ -232,10 +237,19 @@ function AccountPage({
 async function renderAccount(c: AppContext, extra: { error?: string; notice?: string; codes?: string[] } = {}, status = 200) {
   const auth = c.get('auth');
   const ws = c.get('ws');
-  const [r, me] = await Promise.all([
+  const [r, me, identities] = await Promise.all([
     ws.first<{ n: number }>('SELECT COUNT(*) AS n FROM sessions WHERE workspace_id = ?1 AND user_id = ?2 AND expires_at > ?3', auth.user.id, now()),
-    ws.first<{ signature: string | null; totp_secret: string | null; totp_pending: string | null; recovery_codes: string | null; email_off: string | null; digest: number }>(
-      'SELECT signature, totp_secret, totp_pending, recovery_codes, email_off, digest FROM users WHERE workspace_id = ?1 AND id = ?2',
+    ws.first<{
+      signature: string | null;
+      totp_secret: string | null;
+      totp_pending: string | null;
+      recovery_codes: string | null;
+      email_off: string | null;
+      digest: number;
+      password_hash: string;
+    }>('SELECT signature, totp_secret, totp_pending, recovery_codes, email_off, digest, password_hash FROM users WHERE workspace_id = ?1 AND id = ?2', auth.user.id),
+    ws.all<LinkedIdentity>(
+      'SELECT id, provider, email, created_at, last_used_at FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2 ORDER BY created_at',
       auth.user.id,
     ),
   ]);
@@ -245,7 +259,10 @@ async function renderAccount(c: AppContext, extra: { error?: string; notice?: st
     pending: !me?.totp_secret && me?.totp_pending ? { secret: me.totp_pending, uri: otpauthUri(me.totp_pending, auth.user.email, `flaredesk (${auth.workspace.name})`) } : undefined,
     codes: extra.codes,
   };
-  return c.html(<AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} />, status as 200);
+  return c.html(
+    <AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} sso={{ identities, hasPassword: hasUsablePassword(me?.password_hash) }} />,
+    status as 200,
+  );
 }
 
 // --- Two-factor ------------------------------------------------------------
@@ -312,12 +329,20 @@ account.post('/account/2fa/recovery', async (c) => {
   return renderAccount(c, { notice: 'New recovery codes created; the old ones no longer work.', codes });
 });
 
-account.get('/account', (c) =>
-  renderAccount(
+account.get('/account', (c) => {
+  // SSO link/unlink finish with a redirect carrying a fixed code, never free text.
+  const sso = accountSsoMessage(c.req.query('sso'));
+  return renderAccount(
     c,
-    c.req.query('saved') ? { notice: 'Saved.' } : c.req.query('recovery') ? { notice: 'You signed in with a recovery code; it is now used up. Consider making new ones.' } : {},
-  ),
-);
+    sso
+      ? sso
+      : c.req.query('saved')
+        ? { notice: 'Saved.' }
+        : c.req.query('recovery')
+          ? { notice: 'You signed in with a recovery code; it is now used up. Consider making new ones.' }
+          : {},
+  );
+});
 
 account.post('/account', async (c) => {
   const b = await c.req.parseBody();

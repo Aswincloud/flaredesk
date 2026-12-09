@@ -10,6 +10,33 @@ inviting your team, connecting your support email and getting the first ticket.
 **Add sample tickets** fills the inbox with five realistic tickets (tagged
 `sample`, never emailed); **Remove sample data** deletes exactly those again.
 
+## Signing in
+
+Agents sign in with their email and password. If your install has single
+sign-on, the login page also shows **Continue with Google** and/or **Continue
+with Microsoft**:
+
+- **You already have an account** and the Google/Microsoft account uses the same
+  email address: just click the button. The first time, flaredesk links that
+  account to yours (only if Google/Microsoft has verified the address).
+- **Your Google/Microsoft address is different** (or Microsoft says it isn't
+  verified): sign in with your password once, open **Account → Sign in with
+  Google or Microsoft**, enter your current password and click **Link Google** /
+  **Link Microsoft**. You get an email whenever an account is linked.
+- **You were invited**: on the invite page choose **Accept with Google** /
+  **Accept with Microsoft** instead of a password. Sign in with exactly the
+  invited address. You won't have a password then; set one any time with
+  **Forgot your password?** on the login page.
+- **You belong to several workspaces**: after signing in you pick one.
+- **Two-factor** still asks for your code after Google/Microsoft.
+- Without an invite, SSO does not get you in: ask an admin to invite you.
+
+The account page lists linked accounts with when they were linked and last used.
+**Unlink** removes one; if you have no password, flaredesk won't let you remove
+the last one until you set a password. Removing an agent from the team also
+removes their linked accounts. Sign-ins, links and unlinks show up in
+**Settings → Audit log**.
+
 ## Working tickets
 
 **Overview** is your start page: your open, unassigned and overdue counts,
