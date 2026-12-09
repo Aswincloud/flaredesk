@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flaredesk: the open-source helpdesk that runs entirely on Cloudflare</title>
+<meta name="description" content="flaredesk is an open-source ticketing system for small support teams. One Cloudflare Worker with D1, R2 and a Durable Object: email, web form and API tickets, SLAs, automation, a customer portal and a help center. No servers, and it fits the free tier.">
+<link rel="canonical" href="https://flaredesk.aswincloud.com/">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="flaredesk">
+<meta property="og:url" content="https://flaredesk.aswincloud.com/">
+<meta property="og:title" content="flaredesk: the open-source helpdesk that runs entirely on Cloudflare">
+<meta property="og:description" content="Email, web form and API tickets with SLAs, automation, a customer portal and a help center. One Worker, no servers, AGPL-3.0.">
+<meta property="og:image" content="https://flaredesk.aswincloud.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="flaredesk, the open-source helpdesk that runs entirely on Cloudflare, with a screenshot of its ticket inbox">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="flaredesk: the open-source helpdesk that runs entirely on Cloudflare">
+<meta name="twitter:description" content="Email, web form and API tickets with SLAs, automation, a customer portal and a help center. One Worker, no servers, AGPL-3.0.">
+<meta name="twitter:image" content="https://flaredesk.aswincloud.com/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="/" aria-label="flaredesk home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#f6821f"/><path d="M17.5 5 9 18h6l-1.5 9L23 13.5h-6.2z" fill="#fff"/></svg>
+      <span>flaredesk</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#tour">Tour</a>
+      <a href="#features">Features</a>
+      <a href="#architecture">How it works</a>
+      <a href="#self-host">Self-host</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-cta">
+      <a class="btn ghost" href="https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#github"/></svg><span class="hide-s">GitHub</span><span class="sr">flaredesk on GitHub</span></a>
+      <a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk">Deploy</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <p class="pill"><span class="dot" aria-hidden="true"></span>Open source · AGPL-3.0 · fits the Workers free tier</p>
+    <h1>The open-source helpdesk that runs <em>entirely on Cloudflare</em>.</h1>
+    <p class="lede">Tickets from email, your website and your API, with SLAs, automation, a customer portal and a help center. It is one Worker with D1, R2 and a Durable Object, so there are no servers or containers to look after.</p>
+    <div class="cta">
+      <a class="btn primary lg" href="https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#rocket"/></svg>Deploy to Cloudflare</a>
+      <a class="btn lg" href="https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#github"/></svg>View on GitHub</a>
+      <a class="more" href="#tour">Take the tour<svg class="i" aria-hidden="true"><use href="/icons.svg#arrow-down"/></svg></a>
+    </div>
+    <p class="fine">These screenshots come from the <a href="https://flaredesk.aswincloud.workers.dev">live demo</a>, which runs this repository's <code>main</code> branch. Sign-in there is by invitation for now.</p>
+
+    <figure class="shot hero-shot">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="/img/inbox-m-dark.webp" width="375" height="740">
+        <source media="(max-width: 600px)" srcset="/img/inbox-m-light.webp" width="375" height="740">
+        <source media="(prefers-color-scheme: dark)" srcset="/img/inbox-dark-800.webp 800w, /img/inbox-dark.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px">
+        <img src="/img/inbox-light.webp" srcset="/img/inbox-light-800.webp 800w, /img/inbox-light.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px" width="1440" height="900" fetchpriority="high" alt="The flaredesk inbox: a ticket list with status, priority, assignee and SLA columns, queue counts in the sidebar and saved views above the filters.">
+      </picture>
+    </figure>
+
+    <ul class="facts">
+      <li><b>1</b><span>Worker runs the whole product</span></li>
+      <li><b>0</b><span>servers or containers to patch</span></li>
+      <li><b>4</b><span>languages for customer pages</span></li>
+      <li><b>AGPL</b><span>licensed, source on GitHub</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="tour" class="sec">
+  <div class="wrap">
+    <p class="eyebrow">Product tour</p>
+    <h2>A complete ticketing desk, not a starter kit.</h2>
+    <p class="sub">flaredesk is a ticketing tool, not live chat. Every conversation gets a number, an owner, an SLA and an email thread.</p>
+
+    <article class="tour">
+      <div class="tour-text">
+        <h3><svg class="i" aria-hidden="true"><use href="/icons.svg#inbox"/></svg>Ticket list and board</h3>
+        <p>Queues for mine, unassigned and overdue, saved views you can share with the team, and a kanban board when you would rather drag than filter.</p>
+      </div>
+      <ul class="ticks">
+        <li>Filter by status, assignee, group, priority and tag</li>
+        <li>Full-text search with operators such as <code>status:open tag:billing</code></li>
+        <li>Bulk actions, keyboard shortcuts and a Ctrl/⌘K palette</li>
+      </ul>
+      <figure class="shot">
+        <picture>
+          <source media="(max-width: 600px)" srcset="/img/board-m-light.webp" width="548" height="736">
+          <img src="/img/board-light.webp" srcset="/img/board-light-800.webp 800w, /img/board-light.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px" width="1440" height="900" loading="lazy" alt="The board view: tickets as cards in New, Open, Pending, On hold and Solved columns, each with tags, assignee and a status menu.">
+        </picture>
+      </figure>
+    </article>
+
+    <article class="tour">
+      <div class="tour-text">
+        <h3><svg class="i" aria-hidden="true"><use href="/icons.svg#message"/></svg>Ticket view</h3>
+        <p>One thread for public replies and internal notes, with the requester, their organization and their other tickets beside it.</p>
+      </div>
+      <ul class="ticks">
+        <li>Macros, help-center articles and Send &amp; solve in the composer</li>
+        <li>See who else is viewing or replying before you collide</li>
+        <li>Duplicate hints with one-click merge; split, link, snooze and CC</li>
+      </ul>
+      <figure class="shot">
+        <picture>
+          <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="/img/ticket-m-dark.webp" width="375" height="740">
+          <source media="(max-width: 600px)" srcset="/img/ticket-m-light.webp" width="375" height="740">
+          <source media="(prefers-color-scheme: dark)" srcset="/img/ticket-dark-800.webp 800w, /img/ticket-dark.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px">
+          <img src="/img/ticket-light.webp" srcset="/img/ticket-light-800.webp 800w, /img/ticket-light.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px" width="1440" height="900" loading="lazy" alt="A ticket: the customer's message, an internal note, the agent's reply, a duplicate-ticket hint with a merge button, the reply composer, and a side panel with status, priority, assignee, tags, time tracking and requester details.">
+        </picture>
+      </figure>
+    </article>
+
+    <article class="tour">
+      <div class="tour-text">
+        <h3><svg class="i" aria-hidden="true"><use href="/icons.svg#chart"/></svg>Reports</h3>
+        <p>How much is coming in, when it arrives and how quickly it is answered, for the last 7, 30 or 90 days.</p>
+      </div>
+      <ul class="ticks">
+        <li>Median first-response and resolution times, SLA compliance, CSAT</li>
+        <li>Volume per day and an hour-by-weekday arrival heatmap</li>
+        <li>Breakdowns per agent, tag and channel, with CSV export</li>
+      </ul>
+      <figure class="shot">
+        <picture>
+          <source media="(max-width: 600px)" srcset="/img/reports-m-light.webp" width="375" height="740">
+          <source media="(prefers-color-scheme: dark)" srcset="/img/reports-dark-800.webp 800w, /img/reports-dark.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px">
+          <img src="/img/reports-light.webp" srcset="/img/reports-light-800.webp 800w, /img/reports-light.webp 1440w" sizes="(max-width: 1200px) 94vw, 1120px" width="1440" height="950" loading="lazy" alt="The reports page: tiles for created, solved, open backlog, first response, resolution, SLA met and CSAT, a bar chart of tickets per day and a heatmap of when tickets arrive.">
+        </picture>
+      </figure>
+    </article>
+
+    <article class="tour duo">
+      <div class="duo-col">
+        <div class="tour-text">
+          <h3><svg class="i" aria-hidden="true"><use href="/icons.svg#globe"/></svg>Web form and customer portal</h3>
+          <p>A public form at <code>/w/your-desk/new</code>, and a portal where customers follow their requests and reply through a magic link. They never create an account.</p>
+        </div>
+        <figure class="shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="/img/webform-dark.webp">
+            <img src="/img/webform-light.webp" width="760" height="940" loading="lazy" alt="The public web form with name, email, subject, message, topic and attachment fields and a Send request button.">
+          </picture>
+        </figure>
+      </div>
+      <div class="duo-col">
+        <div class="tour-text">
+          <h3><svg class="i" aria-hidden="true"><use href="/icons.svg#book"/></svg>Knowledge base</h3>
+          <p>Write articles in Markdown and publish them to a help center per workspace. The web form suggests matching articles while the customer types.</p>
+        </div>
+        <figure class="shot">
+          <img src="/img/helpcenter-light.webp" width="760" height="680" loading="lazy" alt="A public help center with a search box and articles grouped under Account and Billing.">
+        </figure>
+        <figure class="shot">
+          <img src="/img/portal-light.webp" width="760" height="340" loading="lazy" alt="The portal sign-in page: one email field and an Email me a link button.">
+        </figure>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section id="features" class="sec alt">
+  <div class="wrap">
+    <p class="eyebrow">Features</p>
+    <h2>Everything a small support team works with daily.</h2>
+    <p class="sub">Grouped by the job to be done. Every feature is described in the <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/user-guide.md">user guide</a>.</p>
+
+    <div class="grid">
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#mail"/></svg></span>Channels in</h3>
+        <ul>
+          <li>Email through Cloudflare Email Routing, threaded by headers, plus-address or <code>[#123]</code></li>
+          <li>Public web form with a honeypot and rate limit</li>
+          <li>A help button for your site from one <code>&lt;script&gt;</code> tag</li>
+          <li>REST API with workspace keys and an OpenAPI 3.1 description</li>
+          <li>Works alongside Chatwoot: a conversation becomes a ticket and stays in sync</li>
+          <li>Extra addresses such as <code>billing@</code> routed to their own group</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#users"/></svg></span>Working tickets</h3>
+        <ul>
+          <li>Assignments, groups, followers and @mentions in notes</li>
+          <li>Macros and canned responses with placeholders</li>
+          <li>Saved views, queue counts and bulk actions</li>
+          <li>Collision detection: see who is viewing or replying</li>
+          <li>Merge, split, link, snooze, CC and custom fields</li>
+          <li>Side conversations: email a vendor from inside a ticket</li>
+          <li>Live updates without reloading, and desktop notifications</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#timer"/></svg></span>SLAs and automation</h3>
+        <ul>
+          <li>First-response and resolution targets per priority</li>
+          <li>Business hours per time zone; pending and on-hold pause the clock</li>
+          <li>Warnings 30 minutes before a target, alerts on a breach</li>
+          <li>Rules: when a ticket is created, updated, overdue or quiet, then act</li>
+          <li>Round-robin assignment inside a group</li>
+          <li>Auto-acknowledgement, and auto-close of solved tickets</li>
+          <li>Signed outgoing webhooks and Slack, Mattermost or Rocket.Chat alerts</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#smile"/></svg></span>Customers</h3>
+        <ul>
+          <li>Magic-link portal: no account, no password</li>
+          <li>One-click satisfaction survey after a ticket is solved</li>
+          <li>Markdown help center with article suggestions on the form</li>
+          <li>Organizations by email domain, with faster SLAs for VIPs</li>
+          <li>Customer pages and emails in English, German, French and Spanish</li>
+          <li>Per-person data export and GDPR erase</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#chart"/></svg></span>Insight</h3>
+        <ul>
+          <li>Ticket volume per day and an arrival heatmap</li>
+          <li>Median first-response and resolution times</li>
+          <li>SLA compliance and CSAT</li>
+          <li>Breakdowns per agent, tag and channel</li>
+          <li>Time tracking per ticket, totalled per agent</li>
+          <li>CSV export, and an opt-in daily summary email</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3><span class="ico"><svg class="i" aria-hidden="true"><use href="/icons.svg#shield"/></svg></span>Security</h3>
+        <ul>
+          <li>Two-factor authentication with TOTP apps and recovery codes</li>
+          <li>Owner, admin and agent roles, plus read-and-note collaborators</li>
+          <li>Audit log viewer</li>
+          <li>Workspace isolation enforced on every query and covered by tests</li>
+          <li>Strict CSP, CSRF protection, and tokens stored only as hashes</li>
+          <li>A published <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/security-review.md">security review</a> with every finding and fix</li>
+          <li>Single sign-on with Google or Microsoft <span class="soon">coming soon</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <p class="aside"><svg class="i" aria-hidden="true"><use href="/icons.svg#sparkles"/></svg><span><b>AI is optional.</b> Add a Workers AI binding and new tickets get a triage note with a suggested priority, tags and a one-line summary, and agents get a <i>Suggest reply</i> button. Without the binding, flaredesk skips it and nothing else changes.</span></p>
+  </div>
+</section>
+
+<section id="architecture" class="sec">
+  <div class="wrap">
+    <p class="eyebrow">How it works</p>
+    <h2>One Worker. Four Cloudflare building blocks.</h2>
+    <p class="sub">The whole product is a single Worker with three entry points. State lives in services Cloudflare runs for you, so there is nothing to scale, patch or restart.</p>
+
+    <div class="diagram">
+      <svg class="arch wide" viewBox="0 0 1000 400" role="img" aria-labelledby="arch-t arch-d">
+        <title id="arch-t">flaredesk architecture</title>
+        <desc id="arch-d">Browsers and API clients, Cloudflare Email Routing and a cron trigger call the fetch, email and scheduled handlers of one Worker. The Worker stores data in D1, files in R2, pushes live updates through a Durable Object and sends mail through an outbound mail driver.</desc>
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a-head" d="M0 1 9 5 0 9z"/></marker></defs>
+        <rect class="a-worker" x="270" y="1" width="390" height="398" rx="16"/>
+        <g class="a-line">
+          <path d="M200 90H294" marker-end="url(#ah)"/><path d="M200 210H294" marker-end="url(#ah)"/><path d="M200 330H294" marker-end="url(#ah)"/>
+          <path d="M660 44H754" marker-end="url(#ah)"/><path d="M660 146H754" marker-end="url(#ah)"/><path d="M660 248H754" marker-start="url(#ah)" marker-end="url(#ah)"/><path d="M660 350H754" marker-end="url(#ah)"/>
+        </g>
+        <g class="a-in">
+          <rect x="1" y="54" width="199" height="72" rx="10"/><text x="20" y="85" class="t">Browsers, API clients</text><text x="20" y="106" class="d">agents and customers</text>
+          <rect x="1" y="174" width="199" height="72" rx="10"/><text x="20" y="205" class="t">Email Routing</text><text x="20" y="226" class="d">mail to your domain</text>
+          <rect x="1" y="294" width="199" height="72" rx="10"/><text x="20" y="325" class="t">Cron trigger</text><text x="20" y="346" class="d">every 5 minutes</text>
+        </g>
+        
+        <text x="296" y="31" class="w">ONE CLOUDFLARE WORKER</text>
+        <g class="a-fn">
+          <rect x="296" y="48" width="338" height="84" rx="10"/><text x="314" y="76" class="m">fetch()</text><text x="314" y="98" class="d">Agent UI, REST API, web form, portal,</text><text x="314" y="116" class="d">help center, Chatwoot hand-off</text>
+          <rect x="296" y="168" width="338" height="84" rx="10"/><text x="314" y="196" class="m">email()</text><text x="314" y="218" class="d">Parses mail, finds the ticket by headers,</text><text x="314" y="236" class="d">plus-address or [#123], keeps CCs</text>
+          <rect x="296" y="288" width="338" height="84" rx="10"/><text x="314" y="316" class="m">scheduled()</text><text x="314" y="338" class="d">SLA breaches, auto-close, snooze</text><text x="314" y="356" class="d">wake-ups, webhook retries, backups</text>
+        </g>
+        <g class="a-out">
+          <rect x="760" y="6" width="239" height="76" rx="10"/><text x="779" y="38" class="t">D1</text><text x="779" y="60" class="d">SQL data + full-text search</text>
+          <rect x="760" y="108" width="239" height="76" rx="10"/><text x="779" y="140" class="t">R2</text><text x="779" y="162" class="d">attachments, daily backups</text>
+          <rect x="760" y="210" width="239" height="76" rx="10"/><text x="779" y="242" class="t">Durable Object</text><text x="779" y="264" class="d">live updates and presence</text>
+          <rect x="760" y="312" width="239" height="76" rx="10"/><text x="779" y="344" class="t">Outbound mail</text><text x="779" y="366" class="d">via Resend or Cloudflare</text>
+        </g>
+      </svg>
+
+      <svg class="arch tall" viewBox="0 0 360 640" role="img" aria-labelledby="arch2-t arch2-d">
+        <title id="arch2-t">flaredesk architecture</title>
+        <desc id="arch2-d">Browsers and API clients, Cloudflare Email Routing and a cron trigger call the fetch, email and scheduled handlers of one Worker. The Worker stores data in D1, files in R2, pushes live updates through a Durable Object and sends mail through an outbound mail driver.</desc>
+        <rect class="a-worker" x="1" y="90" width="358" height="336" rx="16"/>
+        <g class="a-line">
+          <path d="M56 58V84" marker-end="url(#ah)"/><path d="M180 58V84" marker-end="url(#ah)"/><path d="M304 58V84" marker-end="url(#ah)"/>
+          <path d="M90 426V452" marker-end="url(#ah)"/><path d="M270 426V452" marker-end="url(#ah)"/>
+        </g>
+        <g class="a-in">
+          <rect x="1" y="1" width="110" height="56" rx="10"/><text x="56" y="26" class="t c">Browsers</text><text x="56" y="43" class="d c">and API clients</text>
+          <rect x="125" y="1" width="110" height="56" rx="10"/><text x="180" y="26" class="t c">Email</text><text x="180" y="43" class="d c">Email Routing</text>
+          <rect x="249" y="1" width="110" height="56" rx="10"/><text x="304" y="26" class="t c">Cron</text><text x="304" y="43" class="d c">every 5 min</text>
+        </g>
+        
+        <text x="20" y="118" class="w">ONE CLOUDFLARE WORKER</text>
+        <g class="a-fn">
+          <rect x="16" y="132" width="328" height="84" rx="10"/><text x="32" y="160" class="m">fetch()</text><text x="32" y="182" class="d">Agent UI, REST API, web form, portal,</text><text x="32" y="200" class="d">help center, Chatwoot hand-off</text>
+          <rect x="16" y="228" width="328" height="84" rx="10"/><text x="32" y="256" class="m">email()</text><text x="32" y="278" class="d">Parses mail, finds the ticket by headers,</text><text x="32" y="296" class="d">plus-address or [#123], keeps CCs</text>
+          <rect x="16" y="324" width="328" height="84" rx="10"/><text x="32" y="352" class="m">scheduled()</text><text x="32" y="374" class="d">SLA breaches, auto-close, snooze</text><text x="32" y="392" class="d">wake-ups, webhook retries, backups</text>
+        </g>
+        <g class="a-out">
+          <rect x="1" y="458" width="173" height="84" rx="10"/><text x="16" y="486" class="t">D1</text><text x="16" y="508" class="d">SQL data and</text><text x="16" y="526" class="d">full-text search</text>
+          <rect x="186" y="458" width="173" height="84" rx="10"/><text x="201" y="486" class="t">R2</text><text x="201" y="508" class="d">attachments,</text><text x="201" y="526" class="d">daily backups</text>
+          <rect x="1" y="554" width="173" height="84" rx="10"/><text x="16" y="582" class="t">Durable Object</text><text x="16" y="604" class="d">live updates and</text><text x="16" y="622" class="d">presence</text>
+          <rect x="186" y="554" width="173" height="84" rx="10"/><text x="201" y="582" class="t">Outbound mail</text><text x="201" y="604" class="d">Resend or Cloudflare</text><text x="201" y="622" class="d">Email Sending</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="trio">
+      <div>
+        <h3>Server-rendered and small</h3>
+        <p>Hono with JSX and htmx, hand-written CSS and no client build step. Fonts and icons are bundled, so the app loads nothing from another origin.</p>
+      </div>
+      <div>
+        <h3>One tenant boundary</h3>
+        <p>Every table carries a workspace id and every tenant query goes through one helper that refuses SQL which does not filter by it.</p>
+      </div>
+      <div>
+        <h3>Tested against the real runtime</h3>
+        <p>The test suite runs inside the Workers runtime with real D1, R2 and Durable Objects, not mocks. <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/architecture.md">Read the architecture notes</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="self-host" class="sec alt">
+  <div class="wrap">
+    <p class="eyebrow">Self-host</p>
+    <h2>On your own Cloudflare account in minutes.</h2>
+    <p class="sub">Use the Deploy button, or two commands from a clone. Either way the data stays in your account.</p>
+
+    <div class="host">
+      <div class="panel">
+        <h3>With the Deploy button</h3>
+        <ol class="steps">
+          <li><b>Click Deploy.</b> Cloudflare forks the repository into your GitHub account, provisions the D1 database, R2 bucket and Durable Object, and deploys the Worker.</li>
+          <li><b>Create the tables.</b> Apply the migrations once:
+            <pre data-copy><code>npx wrangler d1 migrations apply DB --remote</code></pre></li>
+          <li><b>Open your <code>*.workers.dev</code> URL.</b> The first visit creates the workspace and the owner account, so do it straight away.</li>
+        </ol>
+        <a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#rocket"/></svg>Deploy to Cloudflare</a>
+      </div>
+      <div class="panel">
+        <h3>With two commands</h3>
+        <p>From a clone of the repository. Wrangler creates the database and bucket, deploys, and applies the migrations.</p>
+        <pre data-copy><code>npm install &amp;&amp; npx wrangler login
+npm run deploy</code></pre>
+        <p>Then set <code>PUBLIC_URL</code> and <code>EMAIL_FROM</code> in <code>wrangler.jsonc</code> to your own address and run it again.</p>
+        <h3 class="mt">Or just try it locally</h3>
+        <p>No Cloudflare account needed: Wrangler simulates D1, R2 and Durable Objects on your machine.</p>
+        <pre data-copy><code>npx wrangler d1 migrations apply DB --local
+npm run dev</code></pre>
+        <p class="fine">Email, AI, upgrades and backups are covered in the <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
+      </div>
+    </div>
+
+    <h3 class="h-cost">What it costs</h3>
+    <p class="sub tight">flaredesk is free software and there is no hosted plan to buy. You run it on your Cloudflare account, and a small team fits the free plan. These are the limits worth knowing:</p>
+    <div class="limits">
+      <div><svg class="i" aria-hidden="true"><use href="/icons.svg#database"/></svg><h4>Database queries</h4><p>Cloudflare allows 50 D1 queries per request on Workers Free and 1000 on paid plans. Everyday actions stay far below that. Bulk actions on 50 tickets or imports of 200 can need a paid plan.</p></div>
+      <div><svg class="i" aria-hidden="true"><use href="/icons.svg#paperclip"/></svg><h4>Attachments</h4><p>Up to 10 files per message, 10 MB each, stored in R2. The R2 free tier includes 10 GB.</p></div>
+      <div><svg class="i" aria-hidden="true"><use href="/icons.svg#mail"/></svg><h4>Email</h4><p>Inbound needs Email Routing on a domain you have on Cloudflare. Outbound needs Resend or Cloudflare Email Sending. Until then, mail is kept in an in-app outbox.</p></div>
+      <div><svg class="i" aria-hidden="true"><use href="/icons.svg#history"/></svg><h4>Backups</h4><p>A JSON backup of every workspace goes to your R2 bucket daily, and the last 7 are kept. You can also export and import a workspace by hand.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="open-source" class="sec">
+  <div class="wrap os">
+    <div>
+      <p class="eyebrow">Open source</p>
+      <h2>AGPL-3.0, in the open.</h2>
+      <p>flaredesk is licensed under the GNU Affero General Public License v3.0. You can run it, read it and change it for your own support desk, including at a company. The one condition that matters in practice: if you run a modified flaredesk as a network service, you must offer the source of your version to its users.</p>
+      <p>The product spec, the design decisions and the security review are all in the repository next to the code.</p>
+    </div>
+    <ul class="links">
+      <li><a href="https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#github"/></svg><span><b>Source code</b>Browse, star or fork the repository</span></a></li>
+      <li><a href="https://github.com/Aswincloud/flaredesk/blob/main/CONTRIBUTING.md"><svg class="i" aria-hidden="true"><use href="/icons.svg#merge"/></svg><span><b>Contributing</b>Ground rules: small, tested, Cloudflare-native</span></a></li>
+      <li><a href="https://github.com/Aswincloud/flaredesk/blob/main/SECURITY.md"><svg class="i" aria-hidden="true"><use href="/icons.svg#shield"/></svg><span><b>Security policy</b>Report a vulnerability privately</span></a></li>
+      <li><a href="https://github.com/Aswincloud/flaredesk/blob/main/LICENSE"><svg class="i" aria-hidden="true"><use href="/icons.svg#file"/></svg><span><b>Licence</b>The full AGPL-3.0 text</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<section id="faq" class="sec alt">
+  <div class="wrap narrow">
+    <p class="eyebrow">FAQ</p>
+    <h2>Questions people ask first.</h2>
+    <div class="faq">
+      <details>
+        <summary>Is flaredesk a live-chat tool?</summary>
+        <p>No. It is a ticketing tool: requests get a number, an owner, an SLA and an email thread. It complements chat tools such as Chatwoot, and there is a documented <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/chatwoot.md">Chatwoot hand-off</a> that turns a conversation into a ticket and keeps the two in sync.</p>
+      </details>
+      <details>
+        <summary>Does it really run on the Cloudflare free plan?</summary>
+        <p>Yes, for a small team. The Worker, D1, R2 and the Durable Object all fit the free tier. The limit you are most likely to meet is 50 D1 queries per request on Workers Free: everyday actions stay far below it, but bulk actions on 50 tickets or an import of 200 can need a paid plan.</p>
+      </details>
+      <details>
+        <summary>Do I need my own domain?</summary>
+        <p>Not to try it. A <code>*.workers.dev</code> address works, and the default mail driver keeps every outgoing email in Settings → Outbox instead of sending it. To receive email you need a domain on Cloudflare with Email Routing, and to send it you need Resend or Cloudflare Email Sending.</p>
+      </details>
+      <details>
+        <summary>Can I try it before deploying anything?</summary>
+        <p>Yes. Clone the repository and run it locally; Wrangler simulates D1, R2 and Durable Objects, so no Cloudflare account is needed. A getting-started checklist can add five sample tickets and remove them again. The hosted demo is sign-in by invitation for now.</p>
+      </details>
+      <details>
+        <summary>How do I get my data out?</summary>
+        <p>Admins can export a whole workspace as JSON and import it into any install, and tickets export to CSV from Reports. flaredesk also writes a daily JSON backup of every workspace to your R2 bucket and keeps the last 7. Underneath, it is your D1 database and your R2 bucket.</p>
+      </details>
+      <details>
+        <summary>How do upgrades work?</summary>
+        <p>Pull the new code, apply the migrations and deploy. Migrations are forward-only SQL files written to be applied before the new code goes live. The <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/self-hosting.md">self-hosting guide</a> has the four commands.</p>
+      </details>
+      <details>
+        <summary>Is there a hosted version, or single sign-on?</summary>
+        <p>There is no hosted plan today: you run flaredesk on your own Cloudflare account. Agents sign in with email and password, with optional two-factor authentication. Single sign-on with Google or Microsoft is being built and is not available yet.</p>
+      </details>
+      <details>
+        <summary>Does it need AI?</summary>
+        <p>No. AI triage and suggested replies only switch on when you add a Workers AI binding and enable them in settings. Without the binding the step is skipped.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="sec end">
+  <div class="wrap">
+    <h2>Put a helpdesk on your Cloudflare account today.</h2>
+    <p class="sub">Free software, your data, nothing to keep running.</p>
+    <div class="cta center">
+      <a class="btn primary lg" href="https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#rocket"/></svg>Deploy to Cloudflare</a>
+      <a class="btn lg" href="https://github.com/Aswincloud/flaredesk"><svg class="i" aria-hidden="true"><use href="/icons.svg#github"/></svg>View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-brand">
+      <a class="brand" href="/" aria-label="flaredesk home">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#f6821f"/><path d="M17.5 5 9 18h6l-1.5 9L23 13.5h-6.2z" fill="#fff"/></svg>
+        <span>flaredesk</span>
+      </a>
+      <p>The open-source helpdesk that runs entirely on Cloudflare.</p>
+    </div>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <a href="https://github.com/Aswincloud/flaredesk">GitHub</a>
+      <a href="https://flaredesk.aswincloud.workers.dev">Live demo</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/CONTRIBUTING.md">Contributing</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/LICENSE">Licence (AGPL-3.0)</a>
+    </nav>
+    <nav aria-label="Documentation">
+      <h2>Docs</h2>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/user-guide.md">User guide</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/self-hosting.md">Self-hosting</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/api.md">REST API</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/architecture.md">Architecture</a>
+    </nav>
+    <nav aria-label="Security">
+      <h2>Security</h2>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/SECURITY.md">Security policy</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/security-review.md">Security review</a>
+      <a href="https://github.com/Aswincloud/flaredesk/blob/main/docs/decisions.md">Design decisions</a>
+    </nav>
+  </div>
+  <div class="wrap foot-base">
+    <p>Built on Cloudflare Workers. flaredesk is an independent open-source project and is not affiliated with Cloudflare.</p>
+  </div>
+</footer>
+</body>
+</html>

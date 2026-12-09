@@ -102,3 +102,13 @@ for developers and small support teams deciding whether to try it.
   repos, or any Cloudflare resource other than the `flaredesk-site` Worker and
   its `flaredesk.aswincloud.com` custom domain. Never delete anything in
   Cloudflare. Never push to main, never force-push.
+
+## Progress
+
+- [x] Assets from the app: WebP screenshots, Inter, Lucide sprite, favicon (`tools/build-assets.py`)
+- [x] Page: hero, tour, features, architecture diagram, self-host, open source, FAQ, footer
+- [x] Light/dark, 360–1600px with no overflow, CSP-clean (checked by `tools/shots.mjs`)
+- [x] SEO: meta, OG image, robots.txt, sitemap.xml, 404 page, `_headers`
+- [x] Screenshots in `site/screenshots/` (390 and 1440, light and dark)
+- [ ] Deploy `flaredesk-site`, verify the custom domain, headers and links
+- [ ] README website link, PR to main
