@@ -14,9 +14,11 @@ Website: <https://flaredesk.aswincloud.com>
 [![CI](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk)
 
-A hosted demo runs at <https://flaredesk.aswincloud.workers.dev> (sign-in by
-invitation for now; the screenshots below are taken from it). It is this
-repository's `main`, deployed on every push with the default configuration.
+Website: <https://flaredesk.aswincloud.com>. A hosted demo runs at
+<https://app.flaredesk.aswincloud.com> (sign-in by invitation for now; the
+screenshots below are taken from it). It is this repository's `main`, deployed
+on every push with the default configuration on its own domain
+(`npm run deploy:domain`, below).
 
 ## Screenshots
 
@@ -44,6 +46,8 @@ The UI uses [Inter](https://rsms.me/inter/) (SIL OFL) and
   and the owner account.
 - **Agents and roles** – `owner`, `admin`, `agent`; email + password login, invite
   teammates by link, login rate limiting, CSRF protection on every form.
+- **Single sign-on** – optional "Continue with Google / Microsoft", through an
+  OAuth broker or your own OAuth apps; access stays invite-only (see below).
 - **Ticket list** – filter by status, assignee ("mine", "unassigned"), priority and
   tag; search subject, message bodies, requester name/email or `#number`; sort;
   pagination; SLA badges (due / overdue).
@@ -167,6 +171,23 @@ Then set `PUBLIC_URL` (and `EMAIL_FROM`) in `wrangler.jsonc` to your
 `*.workers.dev` URL and run it again. If your Wrangler version does not create
 missing D1/R2 resources automatically, create them first as shown below.
 
+### On your own domain
+
+The default config serves flaredesk on `*.workers.dev`. To use a domain whose
+zone is in your Cloudflare account instead:
+
+```sh
+DOMAIN=help.example.com npm run deploy:domain
+```
+
+`scripts/custom-domain-config.mjs` writes `wrangler.custom.jsonc` (not
+committed): your `wrangler.jsonc` plus the custom domain, with the workers.dev
+and preview URLs turned off and `PUBLIC_URL` set to `https://help.example.com`.
+Cloudflare creates the DNS record and the certificate. The Worker, database and
+bucket stay the same, so you can switch an existing install. If you deploy with
+Workers Builds, use `DOMAIN=help.example.com npm run deploy:domain` as the
+deploy command.
+
 ### Manually with Wrangler
 
 ```sh
@@ -196,8 +217,41 @@ npx wrangler d1 migrations apply DB --remote
 npx wrangler deploy
 ```
 
-The detailed guide – email routing, outbound drivers, AI, upgrades and backups – is
-in [docs/self-hosting.md](docs/self-hosting.md).
+The detailed guide – email routing, outbound drivers, AI, single sign-on, upgrades
+and backups – is in [docs/self-hosting.md](docs/self-hosting.md).
+
+## Single sign-on (Google and Microsoft)
+
+Optional. When configured, the login page shows **Continue with Google** /
+**Continue with Microsoft**, invites can be accepted with either, and agents can
+link or unlink accounts under **Account**. Nothing changes when it is not
+configured. SSO needs `PUBLIC_URL`: the callback URL is built from it, never from
+the request's Host header.
+
+Access stays admin-controlled: SSO **never creates an agent on its own**. A
+Google/Microsoft account signs in as the agent it is linked to; an account that
+is not linked yet is matched to an existing agent only by an email address the
+provider has *verified*, and is linked on that first sign-in. Someone without an
+account gets "ask an admin for an invite". Two-factor still applies, removed
+agents are refused, and every sign-in, link, unlink and denied attempt is in the
+audit log. The full policy is decision 41 in [docs/decisions.md](docs/decisions.md).
+
+Two modes, chosen by which settings are present (broker wins if both are):
+
+- **Broker mode** – a central OAuth broker holds the Google/Microsoft apps and
+  hands back a short-lived signed relay. Set `AUTH_BROKER_URL` and `RELAY_SECRET`
+  (and `AUTH_BROKER_SITE` if your site id isn't `flaredesk`). The broker must send
+  the user back to `https://<host>/auth/sso/<provider>/callback`. Both providers
+  are shown.
+- **Direct mode** – for self-hosters with their own OAuth apps. Set
+  `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and/or `MICROSOFT_CLIENT_ID` +
+  `MICROSOFT_CLIENT_SECRET` (+ optional `MICROSOFT_TENANT_ID`); only providers
+  with credentials are shown. Register the redirect URI
+  `https://<host>/auth/sso/<provider>/callback`. **Microsoft only reports a
+  verified email if the Entra app adds the optional ID-token claims `email` and
+  `xms_edov`**; without them Microsoft accounts can't be matched by email (they
+  can still be linked from the account page). Step by step:
+  [docs/self-hosting.md](docs/self-hosting.md#10-optional-single-sign-on-google--microsoft).
 
 ## Configuration reference
 
@@ -213,6 +267,15 @@ Variables live in `wrangler.jsonc` under `vars`; secrets are set with
 | `PUBLIC_URL` | var | – | Public base URL, e.g. `https://flaredesk.example.workers.dev`. Used for every link in outgoing email (reset, portal and ticket links). Without it, mail sent during a web request falls back to that request's origin — set it when self-hosting behind a proxy, where the Host header is client-controlled — and mail sent outside a request (inbound auto-replies, cron notices) points to `https://flaredesk.invalid`. |
 | `TRUSTED_AUTHSERV_ID` | var | `mx.cloudflare.net` | authserv-id of the `Authentication-Results` header your mail server adds; only then are teammates' forwarded emails opened for the original sender. |
 | `RESEND_API_KEY` | secret | – | API key for the `resend` driver. |
+| `AUTH_BROKER_URL` | secret or var | – | SSO broker mode: base URL of the OAuth broker (https). Active together with `RELAY_SECRET`; takes precedence over direct mode. |
+| `RELAY_SECRET` | secret | – | SSO broker mode: this site's shared secret with the broker; verifies relay tokens. |
+| `AUTH_BROKER_SITE` | var | `flaredesk` | SSO broker mode: this site's id at the broker. |
+| `GOOGLE_CLIENT_ID` | var | – | SSO direct mode: Google OAuth client id. |
+| `GOOGLE_CLIENT_SECRET` | secret | – | SSO direct mode: Google OAuth client secret. |
+| `MICROSOFT_CLIENT_ID` | var | – | SSO direct mode: Microsoft Entra application (client) id. |
+| `MICROSOFT_CLIENT_SECRET` | secret | – | SSO direct mode: Microsoft Entra client secret. |
+| `MICROSOFT_TENANT_ID` | var | `common` | SSO direct mode: `common`, `organizations`, `consumers` or your tenant id/domain to allow only your organization. |
+| `SSO_STATE_SECRET` | secret | derived | Optional key (32+ characters) for SSO's signed cookies. When unset it is derived from `RELAY_SECRET` (broker) or the client secrets (direct); set it if you want to rotate those independently. |
 | `DB` | D1 binding | required | Main database. |
 | `FILES` | R2 binding | required | Attachments. If missing, attachments are dropped with a warning. |
 | `HUB` | Durable Object binding | required | `WorkspaceHub` class for live updates. |

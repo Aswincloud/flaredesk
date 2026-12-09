@@ -8,6 +8,7 @@ import { collaboratorGuard, csrf, loadSession } from './lib/session';
 import { countWorkspaces } from './lib/workspace';
 import { auth } from './routes/auth';
 import { account } from './routes/account';
+import { sso } from './routes/sso';
 import { csat } from './routes/csat';
 import { reports } from './routes/reports';
 import { kb } from './routes/kb';
@@ -81,6 +82,7 @@ app.get('/', async (c) => {
 
 app.route('/', auth);
 app.route('/', account);
+app.route('/', sso);
 
 app.route('/', tickets);
 app.route('/', settings);

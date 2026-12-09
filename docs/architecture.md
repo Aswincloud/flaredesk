@@ -20,6 +20,7 @@
 | --- | --- |
 | `src/index.ts` | Hono app, security headers, session + CSRF middleware, error pages, `fetch`/`email`/`scheduled` exports |
 | `src/routes/auth.tsx` | Setup, login (incl. two-factor step), invites, logout |
+| `src/routes/sso.tsx` | Google / Microsoft single sign-on: start, callback, workspace picker, invite acceptance, link/unlink |
 | `src/routes/account.tsx` | Own profile, signature, availability, password, two-factor, sessions; password reset |
 | `src/routes/tickets.tsx` | Ticket list (views, bulk), ticket page, replies, merge/split/links, snooze, CC, spam, fields, macros, `/live` |
 | `src/routes/settings.tsx` | Admin settings: workspace, team, groups, SLA + business hours, macros, rules, fields, email, API keys, webhooks, outbox, blocked senders, audit, import/export |
@@ -31,6 +32,7 @@
 | `src/routes/csat.tsx` | Satisfaction survey pages |
 | `src/routes/api.ts` | REST API v1 (API keys) |
 | `src/channels/*` | Inbound channels: email, Chatwoot |
+| `src/lib/sso.ts` | SSO mode (broker or direct) from env, signed flow cookie, relay / OAuth callback → provider identity |
 | `src/lib/db.ts` | `Scoped` query helper — the tenant isolation boundary |
 | `src/lib/tickets.ts` | Ticket domain: create, message, update, SLA, delete; fires notifications, webhooks, live events, CSAT, rules |
 | `src/lib/rules.ts` | Rules engine (edge-triggered on update, loop-free) |
@@ -45,7 +47,7 @@
 Every table has `workspace_id`. Tenant code never touches `env.DB` directly; it
 uses `scoped(db, workspaceId)`, which binds the workspace id as `?1` and throws if
 the SQL does not filter by `workspace_id = ?1`. The few unscoped lookups (session,
-login, invite/portal/API-key/reset/CSAT/2FA tokens by hash, workspace by slug or
+login, SSO identity lookup, invite/portal/API-key/reset/CSAT/2FA tokens by hash, workspace by slug or
 inbound address, cron's workspace walk) are commented where they occur. Tests in
 `test/` prove workspace A cannot read or write workspace B data across UI, API,
 portal, attachments and every newer feature.
@@ -94,4 +96,5 @@ See [decisions.md](decisions.md), [security-review.md](security-review.md) and `
 only generated from escaped text; Markdown articles are escaped before markup is
 added; attachments are always downloads with a sandbox CSP; passwords use
 PBKDF2-SHA256 (100k); sessions, API keys, portal/reset/CSAT tokens and recovery
-codes are stored hashed; optional TOTP two-factor for agents.
+codes are stored hashed; optional TOTP two-factor for agents; optional Google / Microsoft sign-in
+that never creates accounts and matches by email only when the provider verified it.

@@ -442,6 +442,18 @@ body.auth form.stack > button[type='submit'], body.public form.stack > button[ty
 body.auth input:not([type='checkbox']):not([type='radio']), body.public input:not([type='checkbox']):not([type='radio']):not([type='file']), body.public select { min-height: 2.5rem; }
 body.auth .card form + p, body.auth .card .small { margin-top: var(--s-4); }
 .auth-foot { margin-top: var(--s-6); font-size: var(--fs-xs); color: var(--muted); text-align: center; }
+/* Single sign-on: full-width provider buttons, then an "or" rule before the password form. */
+.sso-buttons { display: flex; flex-direction: column; gap: var(--s-2); }
+.sso-buttons form { display: contents; }
+.sso-btn { width: 100%; min-height: 2.5rem; font-size: var(--fs-base); gap: var(--s-2); }
+.sso-logo { flex: none; }
+body.auth h1 + .sso-buttons { margin-top: var(--s-4); }
+.sso-list { list-style: none; margin: 0 0 var(--s-4); padding: 0; }
+.sso-list li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--border); }
+.sso-list li:first-child { padding-top: 0; }
+.sso-ident { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; overflow-wrap: anywhere; }
+.sso-divider { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-5) 0; color: var(--muted); font-size: var(--fs-xs); }
+.sso-divider::before, .sso-divider::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 .error-page { text-align: center; }
 .app .error-page { margin-top: 10vh; }
 .error-code { font-size: 3rem; font-weight: 700; letter-spacing: -0.04em; margin: 0; line-height: 1.1; }
