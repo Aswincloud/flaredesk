@@ -9,8 +9,6 @@ such as [Chatwoot](https://www.chatwoot.com/): conversations that need follow-up
 be handed over to flaredesk, where they get a ticket number, an owner, an SLA and an
 email thread.
 
-Website: <https://flaredesk.aswincloud.com>
-
 [![CI](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk)
 
