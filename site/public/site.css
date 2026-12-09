@@ -97,6 +97,8 @@ code { font: 0.875em var(--mono); background: var(--surface-2); border: 1px soli
 .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); border-bottom: 1px solid var(--border); }
 .top-in { display: flex; align-items: center; gap: 2rem; height: 3.75rem; }
 .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--text); font-weight: 700; font-size: 1.125rem; letter-spacing: -0.02em; text-decoration: none; }
+/* Keep the mark full size when the header is crowded (phone width). */
+.brand > :first-child { flex-shrink: 0; }
 .mark { width: 1.75rem; height: 1.75rem; }
 .nav { display: flex; gap: 0.25rem; margin-right: auto; }
 .nav a { color: var(--text-2); font-size: 0.9375rem; font-weight: 500; text-decoration: none; padding: 0.4rem 0.7rem; border-radius: 7px; }

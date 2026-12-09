@@ -12,11 +12,11 @@ email thread.
 [![CI](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk)
 
-Website: <https://flaredesk.aswincloud.com>. A hosted demo runs at
-<https://app.flaredesk.aswincloud.com> (sign-in by invitation for now; the
-screenshots below are taken from it). It is this repository's `main`, deployed
-on every push with the default configuration on its own domain
-(`npm run deploy:domain`, below).
+Website: <https://flaredesk.aswincloud.com>. The maintainers' own helpdesk runs
+at <https://app.flaredesk.aswincloud.com>: this repository's `main`, deployed on
+every push with the default configuration on its own domain
+(`npm run deploy:domain`, below). The screenshots below are from a demo
+workspace with sample data.
 
 ## Screenshots
 
