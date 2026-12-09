@@ -20,6 +20,7 @@ import {
   PROVIDER_LABEL,
   readFlow,
   signFlow,
+  portalSsoErrorMessage,
   ssoErrorMessage,
   ssoMode,
   ssoProviders,
@@ -31,7 +32,13 @@ import {
   type SsoMode,
   type SsoProvider,
 } from '../lib/sso';
-import { fromAddress } from '../lib/tickets';
+import { isBlocked } from '../lib/blocklist';
+import { forVisitor } from '../lib/i18n';
+import { createPortalToken } from '../lib/portal';
+import { normEmail } from '../lib/text';
+import { fromAddress, upsertContact } from '../lib/tickets';
+import { workspaceBySlug } from '../lib/workspace';
+import { PortalRequestPage } from '../views/public';
 import { Layout } from '../views/layout';
 import { SsoContinue, WorkspacePicker } from '../views/sso';
 import { findInvite, InvitePage, LoginPage } from './auth';
@@ -69,11 +76,11 @@ function logDenied(reason: string, provider: SsoProvider, email?: string) {
   console.warn('sso denied', JSON.stringify({ reason, provider, domain: email ? email.split('@').pop() : undefined }));
 }
 
-async function beginSso(c: AppContext, mode: SsoMode, provider: SsoProvider, intent: Intent, viaForm = false) {
+async function beginSso(c: AppContext, mode: SsoMode, provider: SsoProvider, intent: Intent, viaForm = false, fail?: (error: string) => Response | Promise<Response>) {
   const secret = await ssoSecret(c.env, mode);
   const nonce = newNonce();
   const start = await startUrl(mode, secret, provider, nonce);
-  if (!start) return loginError(c, ssoErrorMessage('provider_not_configured', provider), 404);
+  if (!start) return fail ? fail(portalSsoErrorMessage('provider_not_configured', provider)) : loginError(c, ssoErrorMessage('provider_not_configured', provider), 404);
   // Short-lived, signed, HttpOnly: binds the callback to this browser and says what it is for.
   setCookie(c, FLOW_COOKIE, await signFlow(secret, { n: nonce, p: provider, i: intent }), cookieOpts(FLOW_TTL));
   if (start.setCookie) c.header('Set-Cookie', start.setCookie, { append: true });
@@ -108,6 +115,19 @@ sso.get('/auth/sso/:provider', async (c) => {
     return loginError(c, 'Too many attempts. Try again in 15 minutes.', 429);
   }
   return beginSso(c, a.mode, a.provider, { k: 'login' });
+});
+
+// The customer portal's "Continue with …": a plain link (GET), so the redirect
+// off-site is an ordinary navigation. Ends in a portal link, never a session.
+sso.get('/w/:slug/portal/sso/:provider', async (c) => {
+  const w = await workspaceBySlug(c.env.DB, c.req.param('slug'));
+  if (!w) return c.text('Not found', 404);
+  const a = activeProvider(c, c.req.param('provider'));
+  if (!a) return c.notFound();
+  const vw = forVisitor(w, c.req.header('Accept-Language'));
+  const fail = (error: string, status: 400 | 404 | 429 = 404) => portalError(c, vw, error, status);
+  if (!(await rateLimit(c.env.DB, '', `sso-ip:${clientIp(c.req.raw)}`, 30, RATE_WINDOW))) return fail('Too many attempts. Try again in 15 minutes.', 429);
+  return beginSso(c, a.mode, a.provider, { k: 'portal', w: w.id }, false, fail);
 });
 
 sso.post('/invite/:token/sso/:provider', async (c) => {
@@ -163,6 +183,7 @@ sso.get('/auth/sso/:provider/callback', async (c) => {
   for (const v of clear) c.header('Set-Cookie', v, { append: true });
 
   if (flow.i.k === 'link') return finishLink(c, provider, flow.i, r.ok ? r.id : null, r.ok ? '' : r.code);
+  if (flow.i.k === 'portal') return finishPortal(c, provider, flow.i.w, r.ok ? r.id : null, r.ok ? '' : r.code);
   if (!r.ok) {
     logDenied(r.code, provider);
     if (flow.i.k === 'invite') return inviteError(c, flow.i.t, ssoErrorMessage(r.code, provider));
@@ -365,6 +386,53 @@ async function finishInvite(c: AppContext, token: string, id: Identity) {
   await destroySession(c);
   await createSession(c, invite.workspace_id, userId);
   return c.redirect('/tickets', 303);
+}
+
+// --- Customer portal ---------------------------------------------------------
+
+function portalError(c: AppContext, w: WorkspaceRow, error: string, status: 400 | 403 | 404 | 429 = 400) {
+  return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} error={error} providers={ssoProviders(c.env)} />, status);
+}
+
+/**
+ * A customer signed in with Google / Microsoft on a workspace's portal page.
+ * The provider's verified email proves what clicking the emailed magic link
+ * proves (they own the address), so they get exactly what that link gives: a
+ * contact-scoped portal token for that address in THAT workspace (the one in
+ * the signed intent). No session, user, membership or linked identity is
+ * written, so an agent's address used here only ever gets the customer view.
+ */
+async function finishPortal(c: AppContext, provider: SsoProvider, workspaceId: string, id: Identity | null, code: string) {
+  const ws = scoped(c.env.DB, workspaceId);
+  const row = await ws.first<WorkspaceRow>('SELECT * FROM workspaces WHERE workspace_id = ?1');
+  if (!row) {
+    logDenied('portal_unknown_workspace', provider, id?.email);
+    return c.text('Not found', 404);
+  }
+  const w = forVisitor(row, c.req.header('Accept-Language'));
+  const name = PROVIDER_LABEL[provider];
+  if (!id) {
+    await auditStmt(ws, null, SSO_ACTOR, 'portal.sso_denied', `${name}: ${code.replace(/[^a-z0-9_:.-]/gi, '').slice(0, 60)}`).run();
+    return portalError(c, w, portalSsoErrorMessage(code, provider));
+  }
+  const domain = id.email.split('@').pop() ?? '';
+  // No linked identities for customers: the email is the only key, so it must be one the provider vouches for.
+  if (!id.emailVerified) {
+    await auditStmt(ws, null, SSO_ACTOR, 'portal.sso_denied', `${name}: email not verified (@${domain})`).run();
+    return portalError(c, w, portalSsoErrorMessage('email_not_verified', provider), 403);
+  }
+  const email = normEmail(id.email);
+  if (await isBlocked(ws, email)) {
+    await auditStmt(ws, null, SSO_ACTOR, 'portal.sso_denied', `${name}: blocked sender (@${domain})`).run();
+    return portalError(c, w, 'Requests from this address are not being accepted.', 403);
+  }
+  // Same lookup as the emailed-link form; a new requester becomes a contact
+  // the way the web form makes one (organization by domain included).
+  const existing = await ws.first<{ id: string }>('SELECT id FROM contacts WHERE workspace_id = ?1 AND email = ?2', email);
+  const contactId = existing?.id ?? (await upsertContact(ws, { email })).id;
+  const token = await createPortalToken(ws, contactId);
+  await auditStmt(ws, null, { type: 'contact', id: contactId, name: 'Requester' }, 'portal.sso_login', `${name} (@${domain})${existing ? '' : ', new contact'}`).run();
+  return c.redirect(`/p/${token}`, 303);
 }
 
 // --- Linking from the account page -----------------------------------------

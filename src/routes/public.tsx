@@ -21,6 +21,7 @@ import { PortalHome, PortalRequestPage, PortalThread, PortalTicket, WebFormDone,
 import type { AttachmentRow } from '../views/tickets';
 import { widgetScript } from '../lib/widget';
 import { brandCss } from '../lib/brand';
+import { ssoProviders } from '../lib/sso';
 
 /** Public pages speak the visitor's language when we ship it (else the workspace's). */
 function visitorWorkspace<T extends { locale: string }>(c: { req: { header(name: string): string | undefined } }, w: T | null): T | null {
@@ -120,7 +121,7 @@ publicRoutes.post('/w/:slug/new', async (c) => {
 publicRoutes.get('/w/:slug/portal', async (c) => {
   const w = visitorWorkspace(c, await workspaceBySlug(c.env.DB, c.req.param('slug')));
   if (!w) return notFound(c);
-  return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} />);
+  return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} />);
 });
 
 publicRoutes.post('/w/:slug/portal', async (c) => {
@@ -129,9 +130,9 @@ publicRoutes.post('/w/:slug/portal', async (c) => {
   const b = await c.req.parseBody();
   const email = normEmail(str(b['email']));
   if (!(await rateLimit(c.env.DB, w.id, `portal-link:${clientIp(c.req.raw)}`, 5, 15 * 60 * 1000))) {
-    return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} error="Too many requests. Please try again later." />, 429);
+    return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error="Too many requests. Please try again later." />, 429);
   }
-  if (!EMAIL_RE.test(email)) return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} error="Please enter a valid email address." />, 400);
+  if (!EMAIL_RE.test(email)) return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error="Please enter a valid email address." />, 400);
   const ws = scoped(c.env.DB, w.id);
   const contact = await ws.first<{ id: string }>('SELECT id FROM contacts WHERE workspace_id = ?1 AND email = ?2', email);
   // Same answer whether or not we know the address, so it can't be used to probe for customers.
@@ -146,7 +147,7 @@ publicRoutes.post('/w/:slug/portal', async (c) => {
       sensitive: true,
     });
   }
-  return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} sent />);
+  return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} sent />);
 });
 
 // ------------------------------------------------------------ portal

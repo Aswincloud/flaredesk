@@ -114,7 +114,10 @@ export type Intent =
   | { k: 'login' }
   // Bound to the exact session that asked, so a link finishes only in it.
   | { k: 'link'; w: string; u: string; s: string }
-  | { k: 'invite'; t: string };
+  | { k: 'invite'; t: string }
+  // A customer opening the portal of workspace `w`: ends in a contact-scoped
+  // portal link, never in a session (see finishPortal in routes/sso.tsx).
+  | { k: 'portal'; w: string };
 
 export interface Flow {
   /** Nonce echoed by the broker in the relay (unused in direct mode, where the package's state cookie does that job). */
@@ -137,6 +140,7 @@ export async function readFlow(secret: string, token: string | undefined): Promi
     if (f.i.k === 'login') return f;
     if (f.i.k === 'link' && typeof f.i.w === 'string' && typeof f.i.u === 'string' && typeof f.i.s === 'string') return f;
     if (f.i.k === 'invite' && typeof f.i.t === 'string') return f;
+    if (f.i.k === 'portal' && typeof f.i.w === 'string' && f.i.w.length > 0 && f.i.w.length <= 64) return f;
     return null;
   } catch {
     return null;
@@ -250,6 +254,24 @@ export function ssoErrorMessage(code: string, provider: SsoProvider): string {
     default:
       // bad_relay, replayed, provider_mismatch and anything unknown.
       return 'That sign-in link is invalid or was already used. Try again.';
+  }
+}
+
+/**
+ * The same, worded for a customer on the portal page: they have no password
+ * or account page, only the "email me a link" form next to the buttons.
+ */
+export function portalSsoErrorMessage(code: string, provider: SsoProvider): string {
+  const name = PROVIDER_LABEL[provider];
+  switch (code) {
+    case 'email_not_verified':
+      return `${name} did not confirm that you own this email address, so it can't be used to show your requests. Get a link by email instead.`;
+    case 'unknown_site':
+      return `Sign-in with ${name} is not set up for this site yet. Get a link by email instead.`;
+    case 'provider_not_configured':
+      return `Sign-in with ${name} is not available. Get a link by email instead.`;
+    default:
+      return ssoErrorMessage(code, provider);
   }
 }
 

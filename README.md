@@ -46,6 +46,7 @@ The UI uses [Inter](https://rsms.me/inter/) (SIL OFL) and
   teammates by link, login rate limiting, CSRF protection on every form.
 - **Single sign-on** – optional "Continue with Google / Microsoft", through an
   OAuth broker or your own OAuth apps; access stays invite-only (see below).
+  Customers can open their portal the same way.
 - **Ticket list** – filter by status, assignee ("mine", "unassigned"), priority and
   tag; search subject, message bodies, requester name/email or `#number`; sort;
   pagination; SLA badges (due / overdue).
@@ -233,6 +234,14 @@ provider has *verified*, and is linked on that first sign-in. Someone without an
 account gets "ask an admin for an invite". Two-factor still applies, removed
 agents are refused, and every sign-in, link, unlink and denied attempt is in the
 audit log. The full policy is decision 41 in [docs/decisions.md](docs/decisions.md).
+
+The **customer portal** (`/w/<slug>/portal`) shows the same buttons next to the
+"Email me a link" form. A customer who signs in there gets exactly what the
+emailed magic link gives: their own requests in that workspace (and a way to
+open new ones), nothing else. It needs an email the provider has verified,
+refuses blocked senders, creates the contact for a new address, and never
+creates a session or agent account: an agent's address used there only gets the
+customer view. Same callback URL, so nothing extra to register (decision 42).
 
 Two modes, chosen by which settings are present (broker wins if both are):
 

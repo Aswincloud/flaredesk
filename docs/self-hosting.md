@@ -219,6 +219,14 @@ address; others link their account under **Account → Sign in with Google or
 Microsoft**. New teammates use the invite link as before and can accept it with
 SSO, as long as they sign in with the invited address.
 
+The same OAuth apps (or broker registration) also cover **Continue with
+Google / Microsoft on the customer portal** (`/w/<slug>/portal`): it uses the
+same callback URL, so there is no extra redirect URI to register. With
+Microsoft, customers are only let in with a verified email, so the `email` and
+`xms_edov` optional claims matter here too, and a `MICROSOFT_TENANT_ID`
+restricted to your own organization keeps outside customers to Google or the
+emailed link.
+
 Optional: `SSO_STATE_SECRET` (32+ random characters, `openssl rand -base64 32`)
 keys the short-lived signed cookies used during sign-in. Without it the key is
 derived from the client secrets, so rotating a client secret only cancels
