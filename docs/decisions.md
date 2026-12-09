@@ -260,3 +260,30 @@ Decisions made while building unattended. Newest last.
       contact is the actor id) and `portal.sso_denied` in the workspace's log,
       never tokens. Failures before a workspace is known (bad or missing flow
       cookie) go to the agent login page and the Worker log, as before.
+43. **Ticket links for Chatwoot customers** (`portal_link` in the Chatwoot simple
+    JSON). Chat customers (WhatsApp, Instagram) often have no email, so the
+    emailed portal link can't reach them; the bot hands them a link instead.
+    - **Ticket-scoped only**, like the web form's on-screen link (#10): whoever
+      holds the conversation has not proven any email address, so the link must
+      not open the contact's other tickets or new requests. The endpoint never
+      returns a contact-scoped token.
+    - **A fresh token per call**, built on `PUBLIC_URL` (`publicOrigin`). Old
+      ones keep working until their 30 days are up; revoking them would break a
+      link the customer already has for no gain, since every link opens the
+      same one ticket.
+    - **Link-only calls** (`portal_link`, no `body`) never append an empty
+      message and never create a ticket: `exists` + link, or `ignored`. A bot
+      asking "send me the link" must not open tickets as a side effect.
+    - `priority` applies on create only; an unknown value is ignored rather
+      than refused, so a bot typo never loses the hand-off.
+    - **Portal pages are not indexed**: `X-Robots-Tag: noindex, nofollow` and
+      `private, no-store` on `/p/` and `/w/<slug>/portal`, plus a robots meta
+      tag, because chat links get forwarded and pasted.
+    - **Replies go back to Chatwoot as private notes**, with an optional
+      per-workspace API token. Private, so Chatwoot never repeats the
+      customer's own words to them. Sent with `waitUntil`, 5 s timeout, no
+      redirects, egress rules of webhooks; failures are logged without the
+      token. Only the portal reply route sends, so messages imported from
+      Chatwoot can't loop back. The token is stored as is (it must be sent),
+      is write-only in the UI and never logged; ids in the ref must be digits,
+      since they come from caller JSON and land in the URL path.
