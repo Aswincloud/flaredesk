@@ -33,7 +33,7 @@ import {
 } from '../lib/sso';
 import { fromAddress } from '../lib/tickets';
 import { Layout } from '../views/layout';
-import { WorkspacePicker } from '../views/sso';
+import { SsoContinue, WorkspacePicker } from '../views/sso';
 import { findInvite, InvitePage, LoginPage } from './auth';
 
 // Sign-in, invite acceptance and account linking with Google / Microsoft.
@@ -69,7 +69,7 @@ function logDenied(reason: string, provider: SsoProvider, email?: string) {
   console.warn('sso denied', JSON.stringify({ reason, provider, domain: email ? email.split('@').pop() : undefined }));
 }
 
-async function beginSso(c: AppContext, mode: SsoMode, provider: SsoProvider, intent: Intent) {
+async function beginSso(c: AppContext, mode: SsoMode, provider: SsoProvider, intent: Intent, viaForm = false) {
   const secret = await ssoSecret(c.env, mode);
   const nonce = newNonce();
   const start = await startUrl(mode, secret, provider, nonce);
@@ -77,7 +77,19 @@ async function beginSso(c: AppContext, mode: SsoMode, provider: SsoProvider, int
   // Short-lived, signed, HttpOnly: binds the callback to this browser and says what it is for.
   setCookie(c, FLOW_COOKIE, await signFlow(secret, { n: nonce, p: provider, i: intent }), cookieOpts(FLOW_TTL));
   if (start.setCookie) c.header('Set-Cookie', start.setCookie, { append: true });
-  return c.redirect(start.location, 302);
+  if (!viaForm) return c.redirect(start.location, 302);
+  // A form POST can't redirect off-site: our CSP has form-action 'self', and
+  // browsers apply it to the redirects that follow a submission, so a 302 to
+  // the broker/provider was silently blocked and the button just stayed
+  // disabled. A same-site page that forwards with a Refresh header is a new
+  // navigation, which form-action doesn't cover; the link is the fallback.
+  c.header('Refresh', `0; url=${start.location}`);
+  c.header('Cache-Control', 'no-store');
+  return c.html(
+    <Layout title={`Continuing to ${PROVIDER_LABEL[provider]}`} csrf={c.get('csrf')}>
+      <SsoContinue provider={provider} location={start.location} />
+    </Layout>,
+  );
 }
 
 function activeProvider(c: AppContext, p: string | undefined): { mode: SsoMode; provider: SsoProvider } | null {
@@ -104,7 +116,7 @@ sso.post('/invite/:token/sso/:provider', async (c) => {
   const token = c.req.param('token');
   if (!(await findInvite(c.env.DB, token))) return c.text('This invite link is invalid or has expired.', 404);
   if (!(await rateLimit(c.env.DB, '', `sso-ip:${clientIp(c.req.raw)}`, 30, RATE_WINDOW))) return c.text('Too many attempts. Try again in 15 minutes.', 429);
-  return beginSso(c, a.mode, a.provider, { k: 'invite', t: token });
+  return beginSso(c, a.mode, a.provider, { k: 'invite', t: token }, true);
 });
 
 sso.post('/account/sso/link', requireAgent, async (c) => {
@@ -124,7 +136,7 @@ sso.post('/account/sso/link', requireAgent, async (c) => {
     const s = await ws.first<{ created_at: number }>('SELECT created_at FROM sessions WHERE workspace_id = ?1 AND id = ?2', auth.sessionId);
     if (!s || now() - s.created_at > FRESH_SESSION_MS) return c.redirect('/account?sso=stale_session#sso', 303);
   }
-  return beginSso(c, a.mode, a.provider, { k: 'link', w: auth.workspace.id, u: auth.user.id, s: auth.sessionId });
+  return beginSso(c, a.mode, a.provider, { k: 'link', w: auth.workspace.id, u: auth.user.id, s: auth.sessionId }, true);
 });
 
 // --- Callback --------------------------------------------------------------

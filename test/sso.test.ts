@@ -49,11 +49,30 @@ async function loginAs(e: Env, email: string, password: string): Promise<SsoBrow
   return b;
 }
 
-/** Follows the start redirect to the (mock) broker and returns the nonce it was given. */
+/**
+ * Follows the start to the (mock) broker and returns the nonce it was given.
+ * Link-started flows (GET) redirect; form-started ones (POST) answer with a
+ * same-site page that forwards via a Refresh header, because CSP form-action
+ * 'self' makes browsers block a POST that redirects off-site.
+ */
 async function brokerStart(b: SsoBrowser, provider = 'google', path = `/auth/sso/${provider}`, form?: Record<string, string>): Promise<string> {
   const res = form ? await b.post(path, form) : await b.get(path);
-  expect(res.status).toBe(302);
-  const loc = new URL(res.headers.get('Location')!);
+  let target: string;
+  if (form) {
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Location')).toBeNull();
+    expect(res.headers.get('Content-Security-Policy') ?? '').toContain("form-action 'self'");
+    const refresh = res.headers.get('Refresh') ?? '';
+    expect(refresh).toMatch(/^0; url=https:\/\//);
+    target = refresh.slice('0; url='.length);
+    // The visible fallback link points to the same place.
+    const html = await res.text();
+    expect(html).toContain(`data-sso-location="${target.replaceAll('&', '&amp;')}"`);
+  } else {
+    expect(res.status).toBe(302);
+    target = res.headers.get('Location')!;
+  }
+  const loc = new URL(target);
   expect(`${loc.origin}${loc.pathname}`).toBe(`${BROKER}/api/oauth/${provider}/start`);
   return loc.searchParams.get('nonce')!;
 }

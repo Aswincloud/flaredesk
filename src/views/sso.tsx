@@ -137,6 +137,24 @@ export function SsoCard({
   );
 }
 
+/**
+ * Shown after a form starts SSO (invite, link). See beginSso(): the page
+ * forwards with a Refresh header; the link is for anything that ignores it.
+ */
+export function SsoContinue({ provider, location }: { provider: SsoProvider; location: string }) {
+  return (
+    <section class="card narrow">
+      <h1>Continuing to {PROVIDER_LABEL[provider]}…</h1>
+      <p class="muted">You'll be taken to {PROVIDER_LABEL[provider]} to sign in.</p>
+      <p>
+        <a class="button sso-btn" href={location} data-sso-location={location}>
+          <ProviderLogo provider={provider} /> Continue to {PROVIDER_LABEL[provider]}
+        </a>
+      </p>
+    </section>
+  );
+}
+
 export function WorkspacePicker({ csrf, provider, email, choices }: { csrf: string; provider: SsoProvider; email: string; choices: { id: string; name: string }[] }) {
   return (
     <section class="card narrow">
