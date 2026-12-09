@@ -15,7 +15,7 @@ import { addMessage, createTicket, getContact, isPriority, type Priority, type T
 // plus a simple JSON shape for scripts:
 //   { "email": "...", "name": "...", "subject": "...", "body": "...",
 //     "conversation_id": 42, "conversation_url": "https://...",
-//     "portal_link": true, "priority": "high" }
+//     "portal_link": true, "priority": "high", "note": "..." }
 // A conversation maps to one ticket via external_ref `chatwoot:<account>:<id>`.
 
 export async function createChatwootToken(ws: Scoped): Promise<string> {
@@ -45,6 +45,8 @@ export interface Normalized {
   portalLink?: boolean;
   /** Simple JSON only: priority for a ticket created by this call. */
   priority?: Priority;
+  /** Simple JSON only: an internal note added to a ticket created by this call (a bot's summary, links for agents). */
+  note?: string;
 }
 
 /** Maps the supported payload shapes onto one structure, or null if we should ignore it. */
@@ -57,7 +59,9 @@ export function normalize(p: Json, baseUrl: string | null): Normalized | null {
   if (!event) {
     const conv = s(p['conversation_id']);
     const priority = p['priority'];
+    const note = s(p['note']);
     return {
+      ...(note ? { note } : {}),
       ...(p['portal_link'] === true ? { portalLink: true } : {}),
       // An unknown value is ignored rather than refused: a typo in a bot must not lose the ticket.
       ...(isPriority(priority) ? { priority } : {}),
@@ -176,6 +180,12 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
     actor: { type: 'api', name: 'Chatwoot' },
     acknowledge: false,
   });
+  // The body is the requester's own message (they see it in the portal);
+  // anything meant only for agents - a bot's summary, the Chatwoot link -
+  // goes in an internal note instead.
+  if (n.note) {
+    await addMessage(deps, ws, w, ticket, { body: n.note, public: false, authorType: 'system', actor: { type: 'api', name: 'Chatwoot' }, silent: true });
+  }
   return withLink({ action: 'created', ticket });
 }
 

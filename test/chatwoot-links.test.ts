@@ -300,4 +300,31 @@ describe('portal replies copied back to Chatwoot', () => {
     expect(await copyReplyToChatwoot({ chatwoot_base_url: 'https://chat.example.com', chatwoot_api_token: 'abcdefgh12' }, t, 'x')).toBe(false);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('abcdefgh12');
   });
+
+  it('note on create is an internal note: agents see it, the ticket link does not', async () => {
+    const { ws, token } = await setup();
+    const r = await post(token, {
+      phone: '+15550122', name: 'Nia', subject: 'Login broken', body: 'i cant login in this site',
+      note: 'Bot summary. Chatwoot: https://chat.example.com/app/accounts/2/conversations/65',
+      conversation_id: 65, account_id: 2, portal_link: true,
+    });
+    expect(r.status).toBe(201);
+    const t = (await ticketByNumber(ws, r.json.ticket))!;
+    const msgs = await rows<{ author_type: string; public: number; body_text: string }>(
+      'SELECT author_type, public, body_text FROM messages WHERE ticket_id = ?1 ORDER BY created_at, rowid', t.id);
+    expect(msgs).toEqual([
+      expect.objectContaining({ author_type: 'contact', public: 1, body_text: 'i cant login in this site' }),
+      expect.objectContaining({ author_type: 'system', public: 0, body_text: expect.stringContaining('Bot summary') }),
+    ]);
+    const b = new Browser();
+    const link = linkPath(r.json.portal_url);
+    await b.get(link);
+    const page = await (await b.get(`${link}/t/${r.json.ticket}`)).text();
+    expect(page).toContain('i cant login in this site');
+    expect(page).not.toContain('Bot summary');
+    expect(page).not.toContain('chat.example.com/app');
+    // Only on create: a later call's note is ignored rather than piling up.
+    await post(token, { conversation_id: 65, account_id: 2, body: 'still broken', note: 'second note' });
+    expect((await rows('SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = ?2', t.id, 'second note')).length).toBe(0);
+  });
 });

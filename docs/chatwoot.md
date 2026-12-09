@@ -114,7 +114,8 @@ Any JSON object **without** an `event` field:
   "account_id": 1,
   "conversation_url": "https://chat.example.com/app/accounts/1/conversations/812",
   "priority": "high",
-  "portal_link": true
+  "portal_link": true,
+  "note": "Bot summary: refund requested for order 1001."
 }
 ```
 
@@ -122,7 +123,8 @@ Any JSON object **without** an `event` field:
 | --- | --- |
 | `email`, `name`, `phone` | Requester (contact) |
 | `subject` | Ticket subject (on create) |
-| `body` | Message: the first message on create, otherwise appended as a requester message |
+| `body` | Message: the first message on create, otherwise appended as a requester message. The requester sees it in the portal, so keep agent-only text out of it. |
+| `note` | Internal note added **on create only** (a bot's summary, links for agents). Never shown to the requester. |
 | `conversation_id`, `account_id` | Conversation reference (see below) |
 | `conversation_url` | Link back to the conversation |
 | `priority` | `low`, `normal`, `high` or `urgent`. Used **on create only**, and the SLA due times are computed for it. Any other value is ignored (the ticket gets `normal`); it is never an error. |
