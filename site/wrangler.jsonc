@@ -1,0 +1,14 @@
+// The flaredesk website: static assets only, no Worker script.
+// Deploy with `npx wrangler deploy` from this directory.
+{
+  "name": "flaredesk-site",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./public",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "flaredesk.aswincloud.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

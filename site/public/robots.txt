@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://flaredesk.aswincloud.com/sitemap.xml

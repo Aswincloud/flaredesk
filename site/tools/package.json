@@ -1,0 +1,12 @@
+{
+  "name": "flaredesk-site-tools",
+  "private": true,
+  "description": "Dev-only helpers for the website: screenshots and the Open Graph image. The site itself has no build step.",
+  "type": "module",
+  "scripts": {
+    "shots": "node shots.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0"
+  }
+}
