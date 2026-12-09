@@ -11,3 +11,4 @@ coverage/
 .overnight/
 .claude/
 .scratch/
+wrangler.custom.jsonc

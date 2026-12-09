@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const BASE = (process.argv[2] || 'https://flaredesk.aswincloud.workers.dev').replace(/\/+$/, '');
+const BASE = (process.argv[2] || 'https://app.flaredesk.aswincloud.com').replace(/\/+$/, '');
 const cred = readFileSync(join(homedir(), '.flaredesk-demo-credentials'), 'utf8');
 const email = /email: (\S+)/.exec(cred)[1];
 const password = /password: (\S+)/.exec(cred)[1];

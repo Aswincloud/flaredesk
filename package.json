@@ -13,7 +13,8 @@
     "seed:demo": "node scripts/seed-demo.mjs",
     "smoke": "node scripts/smoke.mjs",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "enrich:demo": "node scripts/enrich-demo.mjs"
+    "enrich:demo": "node scripts/enrich-demo.mjs",
+    "deploy:domain": "node scripts/custom-domain-config.mjs && wrangler deploy -c wrangler.custom.jsonc && wrangler d1 migrations apply DB --remote -c wrangler.custom.jsonc"
   },
   "dependencies": {
     "@aswincloud/auth": "^0.6.0",

@@ -12,9 +12,11 @@ email thread.
 [![CI](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswincloud/flaredesk/actions/workflows/ci.yml)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Aswincloud/flaredesk)
 
-A hosted demo runs at <https://flaredesk.aswincloud.workers.dev> (sign-in by
-invitation for now; the screenshots below are taken from it). It is this
-repository's `main`, deployed on every push with the default configuration.
+Website: <https://flaredesk.aswincloud.com>. A hosted demo runs at
+<https://app.flaredesk.aswincloud.com> (sign-in by invitation for now; the
+screenshots below are taken from it). It is this repository's `main`, deployed
+on every push with the default configuration on its own domain
+(`npm run deploy:domain`, below).
 
 ## Screenshots
 
@@ -166,6 +168,23 @@ npm run deploy           # deploys, lets Wrangler create flaredesk-db / flaredes
 Then set `PUBLIC_URL` (and `EMAIL_FROM`) in `wrangler.jsonc` to your
 `*.workers.dev` URL and run it again. If your Wrangler version does not create
 missing D1/R2 resources automatically, create them first as shown below.
+
+### On your own domain
+
+The default config serves flaredesk on `*.workers.dev`. To use a domain whose
+zone is in your Cloudflare account instead:
+
+```sh
+DOMAIN=help.example.com npm run deploy:domain
+```
+
+`scripts/custom-domain-config.mjs` writes `wrangler.custom.jsonc` (not
+committed): your `wrangler.jsonc` plus the custom domain, with the workers.dev
+and preview URLs turned off and `PUBLIC_URL` set to `https://help.example.com`.
+Cloudflare creates the DNS record and the certificate. The Worker, database and
+bucket stay the same, so you can switch an existing install. If you deploy with
+Workers Builds, use `DOMAIN=help.example.com npm run deploy:domain` as the
+deploy command.
 
 ### Manually with Wrangler
 
