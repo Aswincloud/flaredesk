@@ -448,6 +448,7 @@ body.auth .card form + p, body.auth .card .small { margin-top: var(--s-4); }
 .sso-btn { width: 100%; min-height: 2.5rem; font-size: var(--fs-base); gap: var(--s-2); }
 .sso-logo { flex: none; }
 body.auth h1 + .sso-buttons { margin-top: var(--s-4); }
+body.public .card h1 + .sso-buttons { margin-top: var(--s-4); }
 .sso-list { list-style: none; margin: 0 0 var(--s-4); padding: 0; }
 .sso-list li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--border); }
 .sso-list li:first-child { padding-top: 0; }
