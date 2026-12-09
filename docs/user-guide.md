@@ -146,6 +146,16 @@ quiet spell; any later activity on the ticket starts a new one.
 Requesters write by email or the web form (`/w/<slug>/new`), which suggests
 help-center articles as they type. They follow their requests in the portal via
 magic links (no account), can reply, add files, and mark a request resolved.
+
+**Signing in to the portal with Google or Microsoft.** If your install has single
+sign-on, the portal page (`/w/<slug>/portal`) also shows **Continue with
+Google** / **Continue with Microsoft** next to *Email me a link*. It leads to the
+same place as the emailed link: the customer's own requests (matched by their
+email address in your workspace) and **Open a new request**, never anyone
+else's tickets. Someone who has never written in gets an empty list and can open
+their first request. Google/Microsoft must have verified the address; if not, or
+if the sender is blocked, the page says so and the email link remains. Signing
+in here never opens the agent app, even with a teammate's address.
 After a ticket is solved they get a one-click satisfaction survey; a *bad* rating
 notifies the assignee right away so they can follow up.
 

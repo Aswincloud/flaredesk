@@ -221,3 +221,39 @@ Decisions made while building unattended. Newest last.
       unverified email, bad or replayed relay) are logged to the Worker log
       with the email's domain only.
     - No SSO-only enforcement per workspace yet; passwords keep working.
+42. **Portal sign-in with Google / Microsoft** (`GET /w/<slug>/portal/sso/<provider>`).
+    The owner's rule: a customer must not see all tickets by signing in, only
+    create or view their own. So it is not a login at all, it is another way to
+    get the magic link:
+    - **Why it is safe**: clicking the emailed link proves the customer owns the
+      address. A provider-*verified* email proves the same, so it gets the same
+      result: `createPortalToken(ws, contactId)` (contact-scoped, not
+      ticket-scoped, same 30-day TTL) and a 303 to `/p/<token>`. Everything the
+      portal already enforces (own tickets only, public messages only, blocked
+      senders can't write) applies unchanged.
+    - **Verified email only.** Customers have no linked identities, so the email
+      is the only key; an unverified one (Microsoft without `xms_edov`) is
+      refused with a pointer to the email link, and nothing is written.
+    - **Workspace from the signed intent only**: the start puts
+      `{ k: 'portal', w: <workspace_id> }` in the existing signed flow cookie;
+      the callback never reads a workspace from the query, body or Host. Same
+      callback URL as agent SSO, so broker and direct-mode registrations are
+      unchanged; the flow intent decides what the callback does.
+    - **No agent access**: no session, user, membership or `user_identities`
+      row is created, and an existing agent session is left alone. An agent's
+      own address used here only yields the customer view of that address.
+    - **New addresses** become contacts the way the web form makes them
+      (`upsertContact`, organization by domain), so a first-time customer lands
+      on an empty portal and can open a request; those requests are marked
+      `requester_verified` like any request from a full portal link.
+    - **Blocked senders** (address or domain) are refused before any contact or
+      token is created, with the portal's "… not being accepted" wording. Unlike
+      the web form we don't fake success: the person has just proven the
+      address, so there is nobody to mislead but them.
+    - **Links, not forms**: the buttons are GET links, so the off-site redirect
+      is an ordinary navigation (no CSP `form-action` workaround). Starts share
+      the per-IP SSO rate limit.
+    - **Audit**: `portal.sso_login` (provider, email domain, "new contact"; the
+      contact is the actor id) and `portal.sso_denied` in the workspace's log,
+      never tokens. Failures before a workspace is known (bad or missing flow
+      cookie) go to the agent login page and the Worker log, as before.
