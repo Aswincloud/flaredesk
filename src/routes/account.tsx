@@ -16,7 +16,7 @@ import { MIN_PASSWORD } from './auth';
 import { EMAIL_KINDS, wantsEmail } from '../lib/notify';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../lib/totp';
 import { checkSecondFactor, freshRecoveryCodes, startChallenge } from '../lib/mfa';
-import { accountSsoMessage, hasUsablePassword, ssoProviders } from '../lib/sso';
+import { accountSsoMessage, hasUsablePassword, sessionIsFresh, ssoProviders } from '../lib/sso';
 import { SsoCard, type LinkedIdentity } from '../views/sso';
 
 // Own-account management (name, password, other sessions) and password reset
@@ -127,7 +127,7 @@ function AccountPage({
   twofa: TwoFactorState;
   emailOff: string | null;
   digest: boolean;
-  sso: { identities: LinkedIdentity[]; hasPassword: boolean };
+  sso: { identities: LinkedIdentity[]; hasPassword: boolean; fresh: boolean };
 }) {
   const auth = c.get('auth');
   return (
@@ -216,7 +216,7 @@ function AccountPage({
           </div>
         </form>
       </section>
-      <SsoCard csrf={c.get('csrf')} providers={ssoProviders(c.env)} identities={sso.identities} hasPassword={sso.hasPassword} />
+      <SsoCard csrf={c.get('csrf')} providers={ssoProviders(c.env)} identities={sso.identities} hasPassword={sso.hasPassword} fresh={sso.fresh} />
       <TwoFactorCard c={c} s={twofa} />
       <section class="card narrow">
         <h2>Sessions</h2>
@@ -260,7 +260,7 @@ async function renderAccount(c: AppContext, extra: { error?: string; notice?: st
     codes: extra.codes,
   };
   return c.html(
-    <AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} sso={{ identities, hasPassword: hasUsablePassword(me?.password_hash) }} />,
+    <AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} sso={{ identities, hasPassword: hasUsablePassword(me?.password_hash), fresh: await sessionIsFresh(c.env.DB, auth.workspace.id, auth.sessionId) }} />,
     status as 200,
   );
 }

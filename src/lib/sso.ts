@@ -284,6 +284,18 @@ export function unusablePasswordHash(): string {
   return `sso-only$${randomToken()}`;
 }
 
+/**
+ * Linking a sign-in method is a lasting way in, so it needs a recent sign-in:
+ * a session younger than this (made by password, Google or Microsoft) counts,
+ * like GitHub's sudo mode; an older one needs the current password.
+ */
+export const FRESH_SESSION_MS = 15 * 60 * 1000;
+
+export async function sessionIsFresh(db: D1Database, workspaceId: string, sessionId: string): Promise<boolean> {
+  const s = await db.prepare('SELECT created_at FROM sessions WHERE workspace_id = ?1 AND id = ?2').bind(workspaceId, sessionId).first<{ created_at: number }>();
+  return !!s && now() - s.created_at <= FRESH_SESSION_MS;
+}
+
 export function hasUsablePassword(hash: string | null | undefined): boolean {
   return !!hash && hash.startsWith('pbkdf2-sha256$');
 }
@@ -298,6 +310,7 @@ const ACCOUNT_MESSAGES = new Map<string, { error?: string; notice?: string }>([
   ['wrong_password', { error: 'Wrong password.' }],
   ['too_many', { error: 'Too many attempts. Try again later.' }],
   ['stale_session', { error: 'For your security, sign out and sign in again, then link the account within 15 minutes.' }],
+  ['reauth', { error: 'For your security, enter your password, or sign out and sign in again and link within 15 minutes.' }],
   ['link_session', { error: 'The link was started from another session. Start it again from this page.' }],
   ['link_cancelled', { error: 'Linking was cancelled.' }],
   ['link_failed', { error: 'Linking did not finish. Try again.' }],

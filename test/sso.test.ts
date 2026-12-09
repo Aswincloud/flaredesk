@@ -23,6 +23,11 @@ async function identities(userId: string) {
   return (await env.DB.prepare('SELECT * FROM user_identities WHERE user_id = ?1').bind(userId).all<{ id: string; workspace_id: string; provider: string; provider_user_id: string; email: string; last_used_at: number | null }>()).results;
 }
 
+/** Makes the agent's sessions older than the 15-minute "recently signed in" window. */
+async function ageSessions(workspaceId: string, userId: string) {
+  await env.DB.prepare('UPDATE sessions SET created_at = created_at - 20 * 60 * 1000 WHERE workspace_id = ?1 AND user_id = ?2').bind(workspaceId, userId).run();
+}
+
 async function auditActions(workspaceId: string): Promise<string[]> {
   const r = await env.DB.prepare("SELECT action, detail FROM audit_log WHERE workspace_id = ?1 AND action LIKE 'sso.%' ORDER BY rowid").bind(workspaceId).all<{ action: string; detail: string }>();
   return r.results.map((x) => x.action);
@@ -468,9 +473,14 @@ describe('account linking', () => {
   it('links to the current agent only after the password, mails a notice, and unlinks', async () => {
     const w = await makeWorkspace();
     const b = await loginAs(brokerEnv, w.email, w.password);
+    // Signed in more than 15 minutes ago: the password is needed again.
+    await ageSessions(w.workspaceId, w.userId);
     const page = await (await b.get('/account')).text();
     expect(page).toContain('Sign in with Google or Microsoft');
     expect(page).toContain('Link Google');
+    expect(page).toContain('so confirm it');
+    expect(page).not.toContain('You signed in recently');
+    expect((await b.post('/account/sso/link', { provider: 'google' })).headers.get('Location')).toBe('/account?sso=reauth#sso');
 
     expect((await b.post('/account/sso/link', { provider: 'google', password: w.password }, { csrf: false })).status).toBe(403);
     let res = await b.post('/account/sso/link', { provider: 'google', password: 'wrong password!' });
@@ -506,6 +516,23 @@ describe('account linking', () => {
     expect(res.headers.get('Location')).toBe('/account?sso=unlinked#sso');
     expect(await identities(w.userId)).toHaveLength(0);
     expect(await auditActions(w.workspaceId)).toEqual(['sso.link', 'sso.login', 'sso.unlink']);
+  });
+
+  it('needs no password right after signing in (any method), and asks again once that is 15 minutes old', async () => {
+    const w = await makeWorkspace();
+    const b = await loginAs(brokerEnv, w.email, w.password);
+    const page = await (await b.get('/account')).text();
+    expect(page).toContain('You signed in recently');
+    expect(page).not.toContain('so confirm it');
+    const sub = uniq('sub');
+    const nonce = await brokerStart(b, 'microsoft', '/account/sso/link', { provider: 'microsoft' });
+    const res = await callback(b, await relay(nonce, { email: w.email, sub, provider: 'microsoft' }), 'microsoft');
+    expect(res.headers.get('Location')).toBe('/account?sso=linked#sso');
+    expect(await identities(w.userId)).toHaveLength(1);
+    // Stale session, no password given: refused before any flow starts.
+    await ageSessions(w.workspaceId, w.userId);
+    expect((await b.post('/account/sso/link', { provider: 'google' })).headers.get('Location')).toBe('/account?sso=reauth#sso');
+    expect(b.cookies.has('fd_sso')).toBe(false);
   });
 
   it('refuses an identity already linked to another teammate', async () => {

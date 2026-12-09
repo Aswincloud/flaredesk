@@ -14,6 +14,7 @@ import {
   FLOW_COOKIE,
   FLOW_TTL,
   hasUsablePassword,
+  sessionIsFresh,
   identityFromCallback,
   isSsoProvider,
   newNonce,
@@ -58,7 +59,6 @@ const PICK_PURPOSE = 'fd_sso_pick';
 const PICK_TTL = 5 * 60;
 const RATE_WINDOW = 15 * 60 * 1000;
 /** Agents without a password may link only from a session this young (see decisions.md). */
-const FRESH_SESSION_MS = 15 * 60 * 1000;
 const SSO_ACTOR: Actor = { type: 'system', name: 'single sign-on' };
 
 // Callback and picker pages show who signed in; the URL may hold a relay.
@@ -151,14 +151,15 @@ sso.post('/account/sso/link', requireAgent, async (c) => {
   if (await ws.first('SELECT id FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2 AND provider = ?3', auth.user.id, a.provider)) {
     return c.redirect('/account?sso=provider_linked#sso', 303);
   }
-  // A linked identity is a lasting way in: someone holding only a stolen
-  // session cookie must not be able to add their own.
-  if (hasUsablePassword(me.password_hash)) {
+  // A linked identity is a lasting way in, so a session cookie alone isn't
+  // enough: the agent must have signed in recently (any method), or give
+  // their current password. An older stolen cookie can't add a way in.
+  if (!(await sessionIsFresh(c.env.DB, auth.workspace.id, auth.sessionId))) {
+    if (!hasUsablePassword(me.password_hash)) return c.redirect('/account?sso=stale_session#sso', 303);
+    const password = typeof b['password'] === 'string' ? b['password'] : '';
+    if (!password) return c.redirect('/account?sso=reauth#sso', 303);
     if (!(await rateLimit(c.env.DB, auth.workspace.id, `pwchange:${auth.user.id}`, 10, RATE_WINDOW))) return c.redirect('/account?sso=too_many#sso', 303);
-    if (!(await verifyPassword(typeof b['password'] === 'string' ? b['password'] : '', me.password_hash))) return c.redirect('/account?sso=wrong_password#sso', 303);
-  } else {
-    const s = await ws.first<{ created_at: number }>('SELECT created_at FROM sessions WHERE workspace_id = ?1 AND id = ?2', auth.sessionId);
-    if (!s || now() - s.created_at > FRESH_SESSION_MS) return c.redirect('/account?sso=stale_session#sso', 303);
+    if (!(await verifyPassword(password, me.password_hash))) return c.redirect('/account?sso=wrong_password#sso', 303);
   }
   return beginSso(c, a.mode, a.provider, { k: 'link', w: auth.workspace.id, u: auth.user.id, s: auth.sessionId }, true);
 });

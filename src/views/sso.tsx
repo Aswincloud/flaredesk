@@ -87,11 +87,14 @@ export function SsoCard({
   providers,
   identities,
   hasPassword,
+  fresh,
 }: {
   csrf: string;
   providers: SsoProvider[];
   identities: LinkedIdentity[];
   hasPassword: boolean;
+  /** Signed in within the last 15 minutes: linking needs no password (see FRESH_SESSION_MS). */
+  fresh: boolean;
 }) {
   // Nothing to show on an install without SSO, unless links survive from when it was on.
   if (!providers.length && !identities.length) return null;
@@ -133,13 +136,15 @@ export function SsoCard({
       {linkable.length ? (
         <form method="post" action="/account/sso/link" class="stack">
           <Csrf token={csrf} />
-          {hasPassword ? (
+          {fresh ? (
+            <p class="help">You signed in recently, so no password is needed. A linked account can sign in as you; two-factor still applies.</p>
+          ) : hasPassword ? (
             <label>
               Current password <input name="password" type="password" autocomplete="current-password" required />
-              <span class="help">A linked account can sign in as you, so confirm it's you first. Two-factor still applies.</span>
+              <span class="help">A linked account can sign in as you, so confirm it's you first, or sign out and sign in again. Two-factor still applies.</span>
             </label>
           ) : (
-            <p class="help">A linked account can sign in as you. Two-factor still applies.</p>
+            <p class="help">For your security, sign out and sign in again, then link within 15 minutes. Two-factor still applies.</p>
           )}
           <div class="row-tight">
             {linkable.map((p) => (

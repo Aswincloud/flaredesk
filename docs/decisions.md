@@ -187,9 +187,12 @@ Decisions made while building unattended. Newest last.
       local part (invites carry no name) and the password hash is
       `sso-only$<random>`, which `verifyPassword` never accepts; "Forgot your
       password?" sets a real one.
-    - **Linking** from the account page asks for the current password (a stolen
-      session cookie must not be able to add a lasting way in); agents without
-      a password may link only from a session under 15 minutes old. The intent
+    - **Linking** from the account page needs a recent sign-in: a session under
+      15 minutes old (made by password, Google or Microsoft) is enough, like
+      GitHub's sudo mode; an older one needs the current password, or the agent
+      signs in again. So a session cookie stolen later can't add a lasting way
+      in. One account per provider: a second link for the same provider is
+      refused ("unlink it first"). The intent
       is bound to the session id that started it, links only to that agent,
       is refused if the identity belongs to another agent in the workspace,
       and mails the agent a notice. The identity's email may differ from the

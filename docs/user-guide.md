@@ -21,8 +21,10 @@ with Microsoft**:
   account to yours (only if Google/Microsoft has verified the address).
 - **Your Google/Microsoft address is different** (or Microsoft says it isn't
   verified): sign in with your password once, open **Account → Sign in with
-  Google or Microsoft**, enter your current password and click **Link Google** /
-  **Link Microsoft**. You get an email whenever an account is linked.
+  Google or Microsoft** and click **Link Google** / **Link Microsoft**. Within
+  15 minutes of signing in no password is needed; after that, enter your
+  current password (or sign in again). Each provider can be linked once; to
+  switch accounts, unlink first. You get an email whenever an account is linked.
 - **You were invited**: on the invite page choose **Accept with Google** /
   **Accept with Microsoft** instead of a password. Sign in with exactly the
   invited address. You won't have a password then; set one any time with
