@@ -96,6 +96,9 @@ export function SsoCard({
   // Nothing to show on an install without SSO, unless links survive from when it was on.
   if (!providers.length && !identities.length) return null;
   const lastMethod = !hasPassword && identities.length === 1;
+  // One account per provider: a provider that is already linked has no Link
+  // button (the server refuses it too). Unlink first to switch accounts.
+  const linkable = providers.filter((p) => !identities.some((i) => i.provider === p));
   return (
     <section class="card narrow" id="sso">
       <h2>Sign in with Google or Microsoft</h2>
@@ -127,7 +130,7 @@ export function SsoCard({
           You have no password yet, so this is your only way to sign in. To unlink it, first set a password with <a href="/forgot">Forgot your password?</a>
         </p>
       ) : null}
-      {providers.length ? (
+      {linkable.length ? (
         <form method="post" action="/account/sso/link" class="stack">
           <Csrf token={csrf} />
           {hasPassword ? (
@@ -139,7 +142,7 @@ export function SsoCard({
             <p class="help">A linked account can sign in as you. Two-factor still applies.</p>
           )}
           <div class="row-tight">
-            {providers.map((p) => (
+            {linkable.map((p) => (
               <button type="submit" name="provider" value={p} class="secondary">
                 <ProviderLogo provider={p} /> Link {PROVIDER_LABEL[p]}
               </button>

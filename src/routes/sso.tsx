@@ -147,6 +147,10 @@ sso.post('/account/sso/link', requireAgent, async (c) => {
   const ws = c.get('ws');
   const me = await ws.first<{ password_hash: string }>('SELECT password_hash FROM users WHERE workspace_id = ?1 AND id = ?2', auth.user.id);
   if (!me) return c.redirect('/login', 303);
+  // One account per provider (the page shows no Link button for it either).
+  if (await ws.first('SELECT id FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2 AND provider = ?3', auth.user.id, a.provider)) {
+    return c.redirect('/account?sso=provider_linked#sso', 303);
+  }
   // A linked identity is a lasting way in: someone holding only a stolen
   // session cookie must not be able to add their own.
   if (hasUsablePassword(me.password_hash)) {

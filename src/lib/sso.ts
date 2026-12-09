@@ -291,6 +291,7 @@ export function hasUsablePassword(hash: string | null | undefined): boolean {
 const ACCOUNT_MESSAGES = new Map<string, { error?: string; notice?: string }>([
   ['linked', { notice: 'Account linked. You can now sign in with it.' }],
   ['already_linked', { notice: 'That account was already linked to you.' }],
+  ['provider_linked', { error: 'You already have an account linked for that provider. Unlink it first to link a different one.' }],
   ['unlinked', { notice: 'Account unlinked.' }],
   ['link_conflict', { error: 'That account is already linked to another teammate in this workspace.' }],
   ['unlink_last', { error: 'This is your only way to sign in. Set a password first (Forgot your password?), then unlink it.' }],

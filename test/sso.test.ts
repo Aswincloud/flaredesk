@@ -487,6 +487,13 @@ describe('account linking', () => {
     const html = await (await b.get('/account?sso=linked')).text();
     expect(html).toContain('Account linked');
     expect(html).toContain('personal@gmail.example');
+    // Google is linked now: no Link Google button, Microsoft still offered.
+    expect(html).not.toContain('Link Google');
+    expect(html).toContain('Link Microsoft');
+    // And the server refuses a second Google link even if the form is posted.
+    res = await b.post('/account/sso/link', { provider: 'google', password: w.password });
+    expect(res.headers.get('Location')).toBe('/account?sso=provider_linked#sso');
+    expect(await (await b.get('/account?sso=provider_linked')).text()).toContain('Unlink it first');
     const mail = await env.DB.prepare('SELECT subject FROM outbox WHERE workspace_id = ?1 ORDER BY created_at DESC LIMIT 1').bind(w.workspaceId).first<{ subject: string }>();
     expect(mail!.subject).toContain('New sign-in method');
 
