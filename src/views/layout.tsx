@@ -25,7 +25,7 @@ interface LayoutProps {
   ticket?: number;
 }
 
-function Head({ title, brand, description }: { title: string; brand?: Brand | undefined; description?: string | undefined }) {
+function Head({ title, brand, description, noindex }: { title: string; brand?: Brand | undefined; description?: string | undefined; noindex?: boolean | undefined }) {
   return (
     <head>
       <meta charset="utf-8" />
@@ -35,6 +35,8 @@ function Head({ title, brand, description }: { title: string; brand?: Brand | un
       <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}' />
       <title>{title} · flaredesk</title>
       {description ? <meta name="description" content={description} /> : null}
+      {/* Portal pages also send X-Robots-Tag; the tag covers saved copies and crawlers that only read HTML. */}
+      {noindex ? <meta name="robots" content="noindex" /> : null}
       <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
       <link rel="manifest" href="/manifest.webmanifest" />
       <meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)" />
@@ -294,11 +296,28 @@ function ShortcutHelp() {
   );
 }
 
-export function PublicLayout({ title, children, csrf, lang, w, description }: { title: string; children: Child; csrf?: string; lang?: string; w?: Parameters<typeof brandOf>[0]; description?: string }) {
+export function PublicLayout({
+  title,
+  children,
+  csrf,
+  lang,
+  w,
+  description,
+  noindex,
+}: {
+  title: string;
+  children: Child;
+  csrf?: string;
+  lang?: string;
+  w?: Parameters<typeof brandOf>[0];
+  description?: string;
+  /** Portal pages: behind a secret link, never to be indexed. */
+  noindex?: boolean;
+}) {
   const brand = w ? brandOf(w) : undefined;
   return (
     <html lang={lang ?? 'en'}>
-      <Head title={title} brand={brand} description={description} />
+      <Head title={title} brand={brand} description={description} noindex={noindex} />
       <body class="public" hx-headers={csrf ? JSON.stringify({ 'X-CSRF-Token': csrf }) : undefined}>
         {brand ? (
           <header class="public-brand narrow">
