@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+*.log
+dist/
+coverage/
+.scratch/
+
+# Local build tooling
+.overnight/
+.claude/
+.scratch/

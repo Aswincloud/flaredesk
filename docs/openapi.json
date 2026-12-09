@@ -1,0 +1,1023 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "flaredesk REST API",
+    "version": "1.0.0",
+    "summary": "JSON REST API for a flaredesk workspace (tickets, messages, attachments, team, contacts, help-center articles).",
+    "description": "All requests and responses are JSON (except attachment downloads). Implementation: `src/routes/api.ts`; prose docs: `docs/api.md`.\n\n## Authentication\nCreate an API key in **Settings → API keys** (admins only). Keys look like `fdk_<8-char prefix>_<secret>` and are sent as `Authorization: Bearer fdk_…`. A key belongs to one workspace and can see and change everything in it. Requests made with a key appear in ticket activity as `API: <key name>`.\n\n## Rate limit\n600 requests per minute per key (fixed one-minute window). Over the limit: `429` with code `rate_limited`, no `Retry-After` header.\n\n## Errors\nEvery error has the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`. Codes: `invalid_json` (400), `unauthorized` (401), `not_found` (404), `validation_failed` (422, all problems joined with `; `), `rate_limited` (429), `internal_error` (500).\n\n## Conventions\nTimestamps are ISO 8601 strings in UTC (or `null`). Tickets are addressed by their per-workspace `number`, not by `id`. Tags are normalised: lowercased, only `a-z 0-9 space _ -`, spaces become `-`, max 30 characters, at most 20 per ticket; non-string entries are dropped.\n\n## Webhooks\nConfigure HTTPS endpoints in **Settings → Webhooks** (admins only; up to 20 per workspace, each with a `whsec_…` signing secret). flaredesk POSTs a JSON envelope `{ id, event, created_at, workspace_id, data }` with headers `X-Flaredesk-Event`, `X-Flaredesk-Delivery` (same as `id`), `X-Flaredesk-Timestamp` (Unix seconds) and `X-Flaredesk-Signature`.\n\nEvents:\n- `ticket.created` — a ticket is created (any channel); `data: { ticket, message }`\n- `ticket.updated` — status, priority, assignee, tags or subject changed; `data: { ticket, changes }` where `changes` contains any of `status`, `priority`, `assignee`, `subject`, `tags`\n- `message.created` — a reply, internal note or requester message was added; `data: { ticket, message }`\n- `csat.rated` — a requester rated a solved ticket; `data: { ticket: { id, number }, rating: good|bad, comment }`\n- `ticket.deleted` — tickets permanently deleted; `data: { tickets: [{ id, number }], reason: spam|erasure|retention }`\n- `sla.breached` — a ticket went past its SLA target (once per breach); `data: { ticket: { id, number }, target: first response|resolution|null }`\n- `ping` — test delivery from Settings → Webhooks (**Send test**); `data: { message: \"Test delivery from flaredesk\" }`; never retried\n\nThe webhook `ticket` object has the same shape as the API `Ticket` (without `requester` and `fields`).\n\nSignature: `X-Flaredesk-Signature = \"sha256=\" + hex(HMAC-SHA256(secret, timestamp + \".\" + rawBody))`, where `timestamp` is the `X-Flaredesk-Timestamp` header. Verify against the raw body, compare in constant time, reject old timestamps (e.g. > 5 minutes) and de-duplicate by `X-Flaredesk-Delivery`. Any `2xx` is success; redirects are not followed; 10-second timeout. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h and 12 h (6 attempts total), driven by a 5-minute cron; each attempt carries a fresh timestamp and signature. Delivery order is not guaranteed."
+  },
+  "servers": [
+    { "url": "https://your-flaredesk.example.workers.dev/api/v1", "description": "Your flaredesk deployment" }
+  ],
+  "security": [{ "bearerAuth": [] }],
+  "tags": [
+    { "name": "Tickets" },
+    { "name": "Attachments" },
+    { "name": "Team" },
+    { "name": "Contacts" },
+    { "name": "Articles" }
+  ],
+  "paths": {
+    "/tickets": {
+      "get": {
+        "tags": ["Tickets"],
+        "operationId": "listTickets",
+        "summary": "List / search tickets",
+        "description": "Invalid query values fall back to their defaults instead of failing. List items do not include `requester` or `fields`. Paginate by incrementing `page` while `has_more` is `true`.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "A status, `active` (new, open, pending, on_hold) or `all`.",
+            "schema": { "type": "string", "enum": ["new", "open", "pending", "on_hold", "solved", "closed", "active", "all"], "default": "active" }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "description": "A member id (see `GET /members`), or `none` for unassigned. `me` has no meaning for API keys and is ignored.",
+            "schema": { "type": "string", "maxLength": 64 }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/Priority" }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "A tag name (lowercased, max 30 characters).",
+            "schema": { "type": "string", "maxLength": 30 }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "A group id (UUID, see `GET /groups`).",
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search in subject, message bodies, requester email and name; `42` or `#42` also matches the ticket number. Max 200 characters. Supports search operators that override the matching query parameters: `status:<status|active|all>`, `priority:<priority>`, `tag:<tag>`, `from:<email or domain>` (e.g. `from:alice@example.com`, `from:example.com`), `is:unassigned` / `assignee:none`, `is:overdue` (an SLA target has passed). Unknown `key:value` tokens stay in the free text. (`is:mine` / `assignee:me` match nothing for API keys.)",
+            "schema": { "type": "string", "maxLength": 200 },
+            "example": "invoice priority:urgent from:example.com"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`due` sorts by the earliest relevant SLA target (tickets without one last). Ties break by number descending.",
+            "schema": { "type": "string", "enum": ["updated", "created", "number", "priority", "due"], "default": "updated" }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["asc", "desc"], "default": "desc" }
+          },
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/PerPage" }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tickets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Pagination" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Ticket" } } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      },
+      "post": {
+        "tags": ["Tickets"],
+        "operationId": "createTicket",
+        "summary": "Create a ticket",
+        "description": "The ticket starts in status `new` with channel `api`. The body is stored as a public message from the requester. New tickets without `group_id` get the workspace default group. Fires the `ticket.created` webhook and, if enabled, AI triage.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateTicketRequest" },
+              "example": {
+                "subject": "Order 1001 arrived damaged",
+                "body": "The box was crushed and the mug is broken.",
+                "requester": { "email": "jane@example.com", "name": "Jane Doe" },
+                "priority": "high",
+                "tags": ["shipping"],
+                "notify_requester": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ticket created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "$ref": "#/components/schemas/TicketWithRequester" } }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidJson" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "422": { "$ref": "#/components/responses/ValidationFailed" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/tickets/{number}": {
+      "parameters": [{ "$ref": "#/components/parameters/TicketNumber" }],
+      "get": {
+        "tags": ["Tickets"],
+        "operationId": "getTicket",
+        "summary": "Get a ticket with its messages",
+        "description": "Messages are ordered oldest first. **Internal notes are included** (`public: false`); filter them out before showing the thread to a customer.",
+        "responses": {
+          "200": {
+            "description": "The ticket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "$ref": "#/components/schemas/TicketWithMessages" } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      },
+      "patch": {
+        "tags": ["Tickets"],
+        "operationId": "updateTicket",
+        "summary": "Update a ticket",
+        "description": "Send only the fields you want to change. If anything changed, fires `ticket.updated` (with the list of changed fields) and writes activity entries.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateTicketRequest" },
+              "example": { "status": "solved", "tags": ["shipping", "refund"] }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated ticket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "$ref": "#/components/schemas/TicketWithRequester" } }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidJson" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationFailed" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/tickets/{number}/messages": {
+      "parameters": [{ "$ref": "#/components/parameters/TicketNumber" }],
+      "post": {
+        "tags": ["Tickets"],
+        "operationId": "addMessage",
+        "summary": "Add a reply, internal note or requester message",
+        "description": "- **agent, public** – a reply: emailed to the requester, sets `first_responded_at` if unset, moves a `new` ticket to `open`.\n- **agent, `public: false`** – an internal note; nothing is emailed.\n- **requester** – recorded as the ticket's contact (always public). A ticket in `pending`, `on_hold`, `solved` or `closed` is reopened to `open`, and the assignee is notified.\n\nFires `message.created`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AddMessageRequest" },
+              "example": { "body": "A replacement is on its way." }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "$ref": "#/components/schemas/Message" } }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidJson" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationFailed" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/attachments/{id}": {
+      "get": {
+        "tags": ["Attachments"],
+        "operationId": "downloadAttachment",
+        "summary": "Download an attachment",
+        "description": "Always served as a download (`Content-Disposition: attachment`). Content types outside a small safe list (png, jpeg, gif, webp, pdf, text/plain) are served as `application/octet-stream`.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Attachment id (from a message's `attachments`).", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file contents.",
+            "headers": {
+              "Content-Disposition": { "schema": { "type": "string" }, "description": "`attachment; filename=...`" }
+            },
+            "content": {
+              "application/octet-stream": { "schema": { "type": "string", "contentMediaType": "application/octet-stream" } },
+              "image/png": { "schema": { "type": "string", "contentMediaType": "image/png" } },
+              "image/jpeg": { "schema": { "type": "string", "contentMediaType": "image/jpeg" } },
+              "image/gif": { "schema": { "type": "string", "contentMediaType": "image/gif" } },
+              "image/webp": { "schema": { "type": "string", "contentMediaType": "image/webp" } },
+              "application/pdf": { "schema": { "type": "string", "contentMediaType": "application/pdf" } },
+              "text/plain": { "schema": { "type": "string" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/members": {
+      "get": {
+        "tags": ["Team"],
+        "operationId": "listMembers",
+        "summary": "List workspace members (agents)",
+        "description": "Use a member's `id` as `assignee_id`.",
+        "responses": {
+          "200": {
+            "description": "All members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Member" } } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/groups": {
+      "get": {
+        "tags": ["Team"],
+        "operationId": "listGroups",
+        "summary": "List groups",
+        "description": "Use a group's `id` as `group_id`.",
+        "responses": {
+          "200": {
+            "description": "All groups.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Group" } } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/contacts": {
+      "get": {
+        "tags": ["Contacts"],
+        "operationId": "listContacts",
+        "summary": "List / search requesters",
+        "description": "Newest first.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Substring match on name or email (max 100 characters).",
+            "schema": { "type": "string", "maxLength": 100 }
+          },
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/PerPage" }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of contacts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Pagination" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Contact" } } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/contacts/{id}": {
+      "get": {
+        "tags": ["Contacts"],
+        "operationId": "getContact",
+        "summary": "Get a requester with their tickets",
+        "description": "Includes their latest 100 tickets (newest first). These ticket objects carry no messages and an empty `tags` array.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "allOf": [
+                        { "$ref": "#/components/schemas/Contact" },
+                        {
+                          "type": "object",
+                          "required": ["tickets"],
+                          "properties": { "tickets": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/Ticket" } } }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/articles": {
+      "get": {
+        "tags": ["Articles"],
+        "operationId": "listArticles",
+        "summary": "List help-center articles",
+        "description": "Ordered by category, then title (max 500).",
+        "parameters": [
+          {
+            "name": "published",
+            "in": "query",
+            "description": "Only published (`true`) or only drafts (`false`). Omit for all.",
+            "schema": { "type": "string", "enum": ["true", "false"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Articles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "type": "array", "maxItems": 500, "items": { "$ref": "#/components/schemas/Article" } } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/articles/{idOrSlug}": {
+      "get": {
+        "tags": ["Articles"],
+        "operationId": "getArticle",
+        "summary": "Get one article (Markdown)",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "description": "Article id or slug.",
+            "schema": { "type": "string" },
+            "example": "how-to-reset-your-password"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The article.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": { "data": { "$ref": "#/components/schemas/Article" } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "ticket.created": {
+      "post": {
+        "summary": "ticket.created",
+        "description": "A ticket was created (any channel).",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "ticket.created" },
+                      "data": {
+                        "type": "object",
+                        "required": ["ticket", "message"],
+                        "properties": { "ticket": { "$ref": "#/components/schemas/Ticket" }, "message": { "$ref": "#/components/schemas/WebhookMessage" } }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Any 2xx acknowledges the delivery; anything else (including redirects) is retried." } }
+      }
+    },
+    "ticket.updated": {
+      "post": {
+        "summary": "ticket.updated",
+        "description": "Status, priority, assignee, tags or subject changed by an agent or the API.",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "ticket.updated" },
+                      "data": {
+                        "type": "object",
+                        "required": ["ticket", "changes"],
+                        "properties": {
+                          "ticket": { "$ref": "#/components/schemas/Ticket" },
+                          "changes": { "type": "array", "items": { "type": "string", "enum": ["status", "priority", "assignee", "subject", "tags"] } }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    },
+    "message.created": {
+      "post": {
+        "summary": "message.created",
+        "description": "A reply, internal note (`message.public: false`) or requester message was added.",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "message.created" },
+                      "data": {
+                        "type": "object",
+                        "required": ["ticket", "message"],
+                        "properties": { "ticket": { "$ref": "#/components/schemas/Ticket" }, "message": { "$ref": "#/components/schemas/WebhookMessage" } }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    },
+    "csat.rated": {
+      "post": {
+        "summary": "csat.rated",
+        "description": "A requester rated a solved ticket.",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "csat.rated" },
+                      "data": {
+                        "type": "object",
+                        "required": ["ticket", "rating", "comment"],
+                        "properties": {
+                          "ticket": { "$ref": "#/components/schemas/TicketRef" },
+                          "rating": { "type": "string", "enum": ["good", "bad"] },
+                          "comment": { "type": ["string", "null"] }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    },
+    "sla.breached": {
+      "post": {
+        "summary": "sla.breached",
+        "description": "A ticket went past its first-response or resolution target (sent once per breach).",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "sla.breached" },
+                      "data": {
+                        "type": "object",
+                        "required": ["ticket", "target"],
+                        "properties": {
+                          "ticket": { "$ref": "#/components/schemas/TicketRef" },
+                          "target": { "type": ["string", "null"], "enum": ["first response", "resolution", null] }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    },
+    "ticket.deleted": {
+      "post": {
+        "summary": "ticket.deleted",
+        "description": "Tickets were permanently deleted (spam, GDPR erasure or retention).",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "ticket.deleted" },
+                      "data": {
+                        "type": "object",
+                        "required": ["tickets", "reason"],
+                        "properties": {
+                          "tickets": { "type": "array", "items": { "$ref": "#/components/schemas/TicketRef" } },
+                          "reason": { "type": "string", "enum": ["spam", "erasure", "retention"] }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    },
+    "ping": {
+      "post": {
+        "summary": "ping",
+        "description": "Test delivery sent by **Send test** in Settings → Webhooks. Never retried.",
+        "parameters": [{ "$ref": "#/components/parameters/WebhookEvent" }, { "$ref": "#/components/parameters/WebhookDelivery" }, { "$ref": "#/components/parameters/WebhookTimestamp" }, { "$ref": "#/components/parameters/WebhookSignature" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  { "$ref": "#/components/schemas/WebhookEnvelope" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "event": { "const": "ping" },
+                      "data": {
+                        "type": "object",
+                        "required": ["message"],
+                        "properties": { "message": { "type": "string", "example": "Test delivery from flaredesk" } }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": { "2XX": { "description": "Delivery acknowledged." } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "fdk_<8-char prefix>_<secret>",
+        "description": "Workspace API key from Settings → API keys, e.g. `Authorization: Bearer fdk_AbCd1234_...`. Only a SHA-256 hash and the prefix are stored; revocation is immediate."
+      }
+    },
+    "parameters": {
+      "TicketNumber": {
+        "name": "number",
+        "in": "path",
+        "required": true,
+        "description": "Per-workspace ticket number (1–9 digits). Anything else is a 404.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 999999999 }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 1 }
+      },
+      "PerPage": {
+        "name": "per_page",
+        "in": "query",
+        "description": "Clamped to 1–100.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+      },
+      "WebhookEvent": {
+        "name": "X-Flaredesk-Event",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "enum": ["ticket.created", "ticket.updated", "message.created", "csat.rated", "ticket.deleted", "sla.breached", "ping"] }
+      },
+      "WebhookDelivery": {
+        "name": "X-Flaredesk-Delivery",
+        "in": "header",
+        "required": true,
+        "description": "Delivery id (same as `id` in the body); use it to de-duplicate.",
+        "schema": { "type": "string" }
+      },
+      "WebhookTimestamp": {
+        "name": "X-Flaredesk-Timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix seconds; regenerated on every attempt.",
+        "schema": { "type": "string", "pattern": "^\\d+$" }
+      },
+      "WebhookSignature": {
+        "name": "X-Flaredesk-Signature",
+        "in": "header",
+        "required": true,
+        "description": "`sha256=` + hex(HMAC-SHA256(secret, timestamp + \".\" + rawBody)).",
+        "schema": { "type": "string", "pattern": "^sha256=[0-9a-f]{64}$" }
+      }
+    },
+    "responses": {
+      "InvalidJson": {
+        "description": "Body is not a JSON object (or exceeds 30 MB).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "invalid_json", "message": "Body must be a JSON object." } } } }
+      },
+      "Unauthorized": {
+        "description": "Missing, malformed, revoked or unknown API key.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "unauthorized", "message": "Missing or invalid API key. Send `Authorization: Bearer fdk_…`." } } } }
+      },
+      "NotFound": {
+        "description": "Unknown resource or endpoint.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "not_found", "message": "No such ticket." } } } }
+      },
+      "ValidationFailed": {
+        "description": "Validation failed; all problems joined with `; `.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "validation_failed", "message": "subject is required; requester.email must be a valid email" } } } }
+      },
+      "RateLimited": {
+        "description": "More than 600 requests/minute for this key. No `Retry-After` header; wait for the next minute.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "rate_limited", "message": "Too many requests (600/minute per key)." } } } }
+      }
+    },
+    "schemas": {
+      "Status": { "type": "string", "enum": ["new", "open", "pending", "on_hold", "solved", "closed"] },
+      "Priority": { "type": "string", "enum": ["low", "normal", "high", "urgent"] },
+      "Channel": { "type": "string", "enum": ["email", "web", "api", "chatwoot"] },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "enum": ["invalid_json", "unauthorized", "not_found", "validation_failed", "rate_limited", "internal_error"] },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "required": ["page", "per_page", "has_more"],
+        "properties": {
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" },
+          "has_more": { "type": "boolean" }
+        }
+      },
+      "Ticket": {
+        "type": "object",
+        "description": "Ticket as returned in lists, contact tickets and webhook payloads.",
+        "required": ["id", "number", "subject", "status", "priority", "channel", "assignee_id", "group_id", "contact_id", "tags", "external_url", "first_response_due_at", "resolution_due_at", "first_responded_at", "solved_at", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "number": { "type": "integer", "description": "Per-workspace ticket number; used in URLs." },
+          "subject": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/Status" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "channel": { "$ref": "#/components/schemas/Channel" },
+          "assignee_id": { "type": ["string", "null"] },
+          "group_id": { "type": ["string", "null"] },
+          "contact_id": { "type": ["string", "null"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "external_url": { "type": ["string", "null"], "description": "Link back to the source (e.g. the Chatwoot conversation)." },
+          "first_response_due_at": { "type": ["string", "null"], "format": "date-time" },
+          "resolution_due_at": { "type": ["string", "null"], "format": "date-time" },
+          "first_responded_at": { "type": ["string", "null"], "format": "date-time" },
+          "solved_at": { "type": ["string", "null"], "format": "date-time" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TicketWithRequester": {
+        "description": "Ticket as returned by create, get and update: adds custom `fields` and `requester`.",
+        "allOf": [
+          { "$ref": "#/components/schemas/Ticket" },
+          {
+            "type": "object",
+            "required": ["fields", "requester"],
+            "properties": {
+              "fields": {
+                "type": "object",
+                "description": "Custom field values keyed by field API key (Settings → Ticket fields); only fields with a value are present.",
+                "additionalProperties": { "type": "string" },
+                "example": { "order_number": "A-1042" }
+              },
+              "requester": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["id", "name", "email"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "name": { "type": ["string", "null"] },
+                      "email": { "type": ["string", "null"] }
+                    }
+                  },
+                  { "type": "null" }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TicketWithMessages": {
+        "allOf": [
+          { "$ref": "#/components/schemas/TicketWithRequester" },
+          {
+            "type": "object",
+            "required": ["messages"],
+            "properties": { "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } } }
+          }
+        ]
+      },
+      "TicketRef": {
+        "type": "object",
+        "required": ["id", "number"],
+        "properties": { "id": { "type": "string" }, "number": { "type": "integer" } }
+      },
+      "WebhookMessage": {
+        "type": "object",
+        "description": "Message as sent in webhook payloads (no attachments list).",
+        "required": ["id", "author_type", "author_name", "public", "body", "created_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "author_type": { "type": "string", "enum": ["agent", "contact", "system"], "description": "`contact` is the requester; `system` e.g. AI triage." },
+          "author_name": { "type": ["string", "null"] },
+          "public": { "type": "boolean", "description": "`false` is an internal note the requester never sees." },
+          "body": { "type": "string", "description": "Plain-text body." },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Message": {
+        "allOf": [
+          { "$ref": "#/components/schemas/WebhookMessage" },
+          {
+            "type": "object",
+            "required": ["attachments"],
+            "properties": { "attachments": { "type": "array", "items": { "$ref": "#/components/schemas/Attachment" } } }
+          }
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "required": ["id", "filename", "content_type", "size"],
+        "properties": {
+          "id": { "type": "string", "description": "Download with `GET /attachments/{id}`." },
+          "filename": { "type": "string" },
+          "content_type": { "type": "string" },
+          "size": { "type": "integer", "description": "Bytes." }
+        }
+      },
+      "AttachmentInput": {
+        "type": "object",
+        "required": ["content_base64"],
+        "properties": {
+          "filename": { "type": "string", "default": "file" },
+          "content_type": { "type": "string", "default": "application/octet-stream", "description": "Types outside a small safe list are stored as `application/octet-stream`." },
+          "content_base64": { "type": "string", "contentEncoding": "base64", "description": "File contents, max 10 MB after decoding. Whitespace is ignored." }
+        }
+      },
+      "CustomFieldsInput": {
+        "type": "object",
+        "description": "Custom field values keyed by field API key. Values are validated against the field type (text, number, select; max 500 characters); `null` or `\"\"` clears a value; unknown keys are a 422.",
+        "additionalProperties": { "type": ["string", "number", "null"] }
+      },
+      "CreateTicketRequest": {
+        "type": "object",
+        "required": ["subject", "body", "requester"],
+        "properties": {
+          "subject": { "type": "string", "minLength": 1, "maxLength": 250 },
+          "body": { "type": "string", "minLength": 1, "maxLength": 100000, "description": "First message; stored as a public message from the requester." },
+          "requester": {
+            "type": "object",
+            "required": ["email"],
+            "properties": {
+              "email": { "type": "string", "format": "email", "description": "Contact is created or reused by email." },
+              "name": { "type": "string", "description": "Only fills a blank name on an existing contact." },
+              "phone": { "type": "string", "description": "Only fills a blank phone on an existing contact." }
+            }
+          },
+          "priority": { "$ref": "#/components/schemas/Priority", "default": "normal" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "assignee_id": { "type": "string", "description": "Must be a member of the workspace (`GET /members`); the assignee is emailed." },
+          "group_id": { "type": "string", "description": "Must be a group of the workspace (`GET /groups`). Defaults to the workspace default group." },
+          "notify_requester": { "type": "boolean", "default": false, "description": "`true` sends the auto-acknowledgement (with portal link) if the workspace has auto-acknowledge enabled." },
+          "fields": { "$ref": "#/components/schemas/CustomFieldsInput" },
+          "attachments": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/AttachmentInput" } }
+        }
+      },
+      "AddMessageRequest": {
+        "type": "object",
+        "required": ["body"],
+        "properties": {
+          "body": { "type": "string", "minLength": 1, "maxLength": 100000 },
+          "public": { "type": "boolean", "default": true, "description": "`false` makes an internal note. Ignored for `requester` (always public)." },
+          "author": { "type": "string", "enum": ["agent", "requester"], "default": "agent" },
+          "attachments": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/AttachmentInput" } }
+        }
+      },
+      "UpdateTicketRequest": {
+        "type": "object",
+        "description": "Send only the fields you want to change.",
+        "properties": {
+          "status": { "$ref": "#/components/schemas/Status", "description": "`solved` sets `solved_at`; reopening clears it." },
+          "priority": { "$ref": "#/components/schemas/Priority", "description": "SLA due times are recomputed from the ticket's creation time." },
+          "assignee_id": { "type": ["string", "null"], "description": "`null` or `\"\"` unassigns; a new assignee is emailed." },
+          "group_id": { "type": ["string", "null"], "description": "`null` or `\"\"` clears; an unassigned ticket entering an auto-assign group gets an assignee." },
+          "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces the whole tag set." },
+          "subject": { "type": "string", "minLength": 1 },
+          "fields": { "$ref": "#/components/schemas/CustomFieldsInput" }
+        }
+      },
+      "Contact": {
+        "type": "object",
+        "required": ["id", "name", "email", "phone", "created_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": ["string", "null"] },
+          "email": { "type": ["string", "null"] },
+          "phone": { "type": ["string", "null"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Article": {
+        "type": "object",
+        "required": ["id", "slug", "title", "category", "published", "body_markdown", "url", "updated_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "slug": { "type": "string" },
+          "title": { "type": "string" },
+          "category": { "type": ["string", "null"] },
+          "published": { "type": "boolean" },
+          "body_markdown": { "type": "string" },
+          "url": { "type": ["string", "null"], "format": "uri", "description": "Public help-center link for published articles, else `null`." },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Member": {
+        "type": "object",
+        "required": ["id", "name", "email", "role", "away"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "role": { "type": "string", "enum": ["owner", "admin", "agent", "collaborator"] },
+          "away": { "type": "boolean", "description": "Marked away; skipped by auto-assignment." }
+        }
+      },
+      "Group": {
+        "type": "object",
+        "required": ["id", "name", "auto_assign", "member_ids"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "auto_assign": { "type": "string", "enum": ["off", "round_robin", "least_busy"] },
+          "member_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "WebhookEnvelope": {
+        "type": "object",
+        "required": ["id", "event", "created_at", "workspace_id", "data"],
+        "properties": {
+          "id": { "type": "string", "description": "Delivery id (same as `X-Flaredesk-Delivery`)." },
+          "event": { "type": "string", "enum": ["ticket.created", "ticket.updated", "message.created", "csat.rated", "ticket.deleted", "sla.breached", "ping"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "workspace_id": { "type": "string" },
+          "data": { "type": "object" }
+        }
+      }
+    }
+  }
+}

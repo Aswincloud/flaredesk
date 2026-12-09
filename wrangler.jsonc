@@ -1,0 +1,40 @@
+// flaredesk Worker configuration for your own deployment (also what the
+// Deploy to Cloudflare button uses).
+//
+//   npm run deploy
+//
+// Wrangler provisions the D1 database and R2 bucket named below on first
+// deploy (bindings without ids are created automatically), then the script
+// applies the migrations. Rename the Worker/database/bucket if you like.
+// (wrangler.demo.jsonc is the maintainers' hosted demo; ignore it.)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flaredesk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public" },
+  "d1_databases": [{ "binding": "DB", "database_name": "flaredesk-db", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "flaredesk-files" }],
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "WorkspaceHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceHub"] }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    // log (store mail in Settings -> Outbox) | resend | cloudflare
+    "EMAIL_DRIVER": "log",
+    // Default From address; workspaces can override it in Settings -> Email.
+    "EMAIL_FROM": "",
+    // Domain your support mail is routed from (Email Routing).
+    "INBOUND_DOMAIN": "example.com",
+    // Your public URL, used for links in mail sent by cron / inbound mail.
+    "PUBLIC_URL": ""
+  }
+  // Optional: Workers AI triage.
+  // "ai": { "binding": "AI" }
+  // Optional: Cloudflare email sending driver.
+  // "send_email": [{ "name": "EMAIL" }]
+}

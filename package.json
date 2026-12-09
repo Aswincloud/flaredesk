@@ -1,0 +1,38 @@
+{
+  "name": "flaredesk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "enrich:demo": "node scripts/enrich-demo.mjs",
+    "deploy:demo": "wrangler deploy -c wrangler.demo.jsonc && wrangler d1 migrations apply DB --remote -c wrangler.demo.jsonc"
+  },
+  "dependencies": {
+    "hono": "^5.0.0",
+    "htmx.org": "^2.0.11",
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.172.1"
+  },
+  "overrides": {
+    "sharp": "^0.35.6",
+    "undici": "^7.30.2",
+    "ws": "^8.22.3",
+    "zod": "^4.6.6"
+  }
+}

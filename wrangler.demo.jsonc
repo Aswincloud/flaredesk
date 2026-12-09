@@ -1,0 +1,41 @@
+// The maintainers' hosted demo (flaredesk-demo.aswincloud.workers.dev),
+// deployed with `npm run deploy:demo`. Self-hosters: use wrangler.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flaredesk-demo",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // htmx and CSS are plain static files; no build step.
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "flaredesk-demo-db",
+      "database_id": "57094577-e2f0-49d8-8d09-b0cc07dc413f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "flaredesk-demo-files" }],
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "WorkspaceHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceHub"] }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    // log | resend | cloudflare. The demo must stay on `log`.
+    "EMAIL_DRIVER": "log",
+    "EMAIL_FROM": "support@example.com",
+    // Domain that inbound mail is routed to (shown in settings; plus-addressing uses it).
+    "INBOUND_DOMAIN": "example.com",
+    // Public base URL for links in mail sent outside a request (inbound mail, cron).
+    "PUBLIC_URL": "https://flaredesk-demo.aswincloud.workers.dev"
+  }
+  // Optional: Workers AI triage. Uncomment to enable.
+  // "ai": { "binding": "AI" }
+  // Optional: Cloudflare email sending driver.
+  // "send_email": [{ "name": "EMAIL" }]
+}
