@@ -186,6 +186,9 @@ Cloudflare creates the DNS record and the certificate. The Worker, database and
 bucket stay the same, so you can switch an existing install. If you deploy with
 Workers Builds, use `DOMAIN=help.example.com npm run deploy:domain` as the
 deploy command.
+`EMAIL_DRIVER`, `EMAIL_FROM` and `INBOUND_DOMAIN` can be set the same way, e.g.
+`DOMAIN=help.example.com EMAIL_DRIVER=resend EMAIL_FROM=support@example.com npm run deploy:domain`
+(the Resend key is a secret: `npx wrangler secret put RESEND_API_KEY`).
 
 ### Manually with Wrangler
 
