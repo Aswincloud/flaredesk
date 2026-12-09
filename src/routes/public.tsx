@@ -22,6 +22,7 @@ import type { AttachmentRow } from '../views/tickets';
 import { widgetScript } from '../lib/widget';
 import { brandCss } from '../lib/brand';
 import { ssoProviders } from '../lib/sso';
+import { chatwootConversation, copyReplyToChatwoot } from '../channels/chatwoot';
 
 /** Public pages speak the visitor's language when we ship it (else the workspace's). */
 function visitorWorkspace<T extends { locale: string }>(c: { req: { header(name: string): string | undefined } }, w: T | null): T | null {
@@ -337,13 +338,18 @@ publicRoutes.post('/p/:token/t/:n/reply', async (c) => {
   if (contact?.email && (await isBlocked(p.ws, contact.email))) {
     return renderPortalTicket(c, p, t, { error: 'Replies to this request are not being accepted.' }, 403);
   }
-  await addMessage(depsFrom(c), p.ws, p.w, t, {
+  const deps = depsFrom(c);
+  const { message } = await addMessage(deps, p.ws, p.w, t, {
     body,
     public: true,
     authorType: 'contact',
     actor: { type: 'contact', id: contact?.id ?? null, name: contact?.name ?? contact?.email ?? 'Requester' },
     attachments: files,
   });
+  // A ticket handed over from Chatwoot: let the conversation there know (as a
+  // private note), after the response, so Chatwoot being slow or down never
+  // holds up or fails the customer's reply.
+  if (chatwootConversation(t.external_ref) && p.w.chatwoot_api_token) deps.waitUntil(copyReplyToChatwoot(p.w, t, message.body_text));
   return c.redirect(`/p/${c.req.param('token')}/t/${t.number}?sent=1`, 303);
 });
 

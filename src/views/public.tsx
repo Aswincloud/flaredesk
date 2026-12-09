@@ -31,7 +31,7 @@ export function WebFormPage({
   const v = values ?? {};
   const tr = translator(w.locale);
   return (
-    <PublicLayout title={tr('webform.title', { workspace: w.name })} csrf={csrf} lang={w.locale} w={w}>
+    <PublicLayout title={tr('webform.title', { workspace: w.name })} csrf={csrf} lang={w.locale} w={w} noindex={!!portal}>
       <section class="card">
         <h1>{tr('webform.title', { workspace: w.name })}</h1>
         <p class="muted">{tr('webform.intro')}</p>
@@ -108,7 +108,7 @@ export function WebFormDone({ w, number, link }: { w: WorkspaceRow; number: numb
 export function PortalRequestPage({ w, csrf, sent, error, providers = [] }: { w: WorkspaceRow; csrf: string; sent?: boolean; error?: string; providers?: SsoProvider[] }) {
   const tr = translator(w.locale);
   return (
-    <PublicLayout title={tr('portal.title', { workspace: w.name })} csrf={csrf} lang={w.locale} w={w}>
+    <PublicLayout title={tr('portal.title', { workspace: w.name })} csrf={csrf} lang={w.locale} w={w} noindex>
       <section class="card">
         <h1>{tr('portal.title', { workspace: w.name })}</h1>
         <Flash error={error} notice={sent ? tr('portal.sent') : undefined} />
@@ -133,7 +133,7 @@ export function PortalRequestPage({ w, csrf, sent, error, providers = [] }: { w:
 export function PortalHome({ w, token, tickets, hasKb }: { w: WorkspaceRow; token: string; tickets: TicketRow[]; hasKb?: boolean }) {
   const tr = translator(w.locale);
   return (
-    <PublicLayout title={tr('portal.title', { workspace: w.name })} lang={w.locale} w={w}>
+    <PublicLayout title={tr('portal.title', { workspace: w.name })} lang={w.locale} w={w} noindex>
       <h1>{tr('portal.title', { workspace: w.name })}</h1>
       {tickets.length === 0 ? (
         <div class="empty">{tr('portal.none')}</div>
@@ -218,7 +218,7 @@ export function PortalTicket(p: {
   const t = p.ticket;
   const tr = translator(p.w.locale);
   return (
-    <PublicLayout title={`#${t.number} ${t.subject}`} csrf={p.csrf} lang={p.w.locale} w={p.w}>
+    <PublicLayout title={`#${t.number} ${t.subject}`} csrf={p.csrf} lang={p.w.locale} w={p.w} noindex>
       {p.showBack ? (
         <p class="small">
           <a href={`/p/${p.token}`}>{tr('portal.all_requests')}</a>

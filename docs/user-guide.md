@@ -130,7 +130,7 @@ notifications for new tickets (per browser).
 | Rules | When a ticket is created/updated, goes past its SLA target or has been quiet for N hours and conditions match (incl. requester organization) → set priority/status, assign, move to group, add/remove tag, add note, reply to the requester (with placeholders) |
 | Ticket fields | Custom text/number/dropdown fields, optionally on the public web form |
 | Tags | Rename, merge or delete tags across all tickets |
-| Email & channels | From and inbound address, more addresses routed to groups (billing@ → Billing), help-button snippet for your website, chat notifications (Slack/Mattermost/Rocket.Chat incoming webhook), Chatwoot integration URL |
+| Email & channels | From and inbound address, more addresses routed to groups (billing@ → Billing), help-button snippet for your website, chat notifications (Slack/Mattermost/Rocket.Chat incoming webhook), Chatwoot integration URL and optional API access token (copies portal replies back to Chatwoot) |
 | API keys / Webhooks | Integrations (see api.md) |
 | Outbox | Every email flaredesk sent (or would send, with the `log` driver) |
 | Blocked senders | Addresses/domains whose mail and web-form requests are dropped |

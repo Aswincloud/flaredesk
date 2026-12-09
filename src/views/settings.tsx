@@ -667,7 +667,7 @@ function InboundRoutes({ csrf, routes, groups }: { csrf: string; routes: Inbound
 }
 
 export function EmailPage(
-  p: PageBase & { driver: string; inbound: string; from: string; origin: string; chatwootUrl?: string; chatwootConfigured: boolean; routes?: InboundRouteRow[]; groups?: GroupRow[] },
+  p: PageBase & { driver: string; inbound: string; from: string; origin: string; chatwootUrl?: string; chatwootConfigured: boolean; chatwootApiTokenSet?: boolean; routes?: InboundRouteRow[]; groups?: GroupRow[] },
 ) {
   const w = p.auth.workspace;
   return (
@@ -745,6 +745,21 @@ export function EmailPage(
             Chatwoot base URL <input name="chatwoot_base_url" type="url" value={w.chatwoot_base_url ?? ''} placeholder="https://chat.example.com" />
             <span class="muted small">Used to link tickets back to the conversation.</span>
           </label>
+          {/* Write-only: the stored token is never put back into the page. */}
+          <label>
+            Chatwoot API access token{' '}
+            <span class="muted small">({p.chatwootApiTokenSet ? 'set' : 'not set'})</span>
+            <input name="chatwoot_api_token" type="password" autocomplete="off" maxlength={200} value="" placeholder={p.chatwootApiTokenSet ? 'Leave blank to keep the current token' : 'Optional'} />
+            <span class="muted small">
+              An agent-bot or agent token. With it and the base URL set, replies a customer writes through a ticket link are copied into the Chatwoot conversation as a
+              private note.
+            </span>
+          </label>
+          {p.chatwootApiTokenSet ? (
+            <label class="check">
+              <input type="checkbox" name="clear_chatwoot_api_token" value="1" /> Remove the API access token
+            </label>
+          ) : null}
           <label class="check">
             <input type="checkbox" name="regenerate" value="1" checked={!p.chatwootConfigured} /> Generate a new integration URL
           </label>

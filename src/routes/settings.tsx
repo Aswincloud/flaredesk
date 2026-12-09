@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { createChatwootToken } from '../channels/chatwoot';
+import { createChatwootToken, validChatwootApiToken } from '../channels/chatwoot';
 import { createApiKey } from '../lib/apikeys';
 import { agentActor, assignable, depsFrom, listMembers, type AppContext, type HonoEnv } from '../lib/context';
 import { auditStmt } from '../lib/audit';
@@ -472,6 +472,7 @@ async function renderEmail(c: AppContext, extra: { error?: string; notice?: stri
       from={fromAddress(c.env, w)}
       origin={origin(c)}
       chatwootConfigured={!!w.chatwoot_token_hash}
+      chatwootApiTokenSet={!!w.chatwoot_api_token}
       {...(extra.chatwootUrl ? { chatwootUrl: extra.chatwootUrl } : {})}
       routes={routes}
       groups={groups}
@@ -557,8 +558,20 @@ settings.post('/settings/chatwoot', async (c) => {
   const b = await c.req.parseBody();
   const baseUrl = str(b['chatwoot_base_url']).replace(/\/+$/, '');
   if (baseUrl && !validWebhookUrl(baseUrl)) return renderEmail(c, { error: 'Chatwoot base URL must be an https:// URL.' }, 400);
+  // The API token field is write-only: blank keeps the stored token, so the
+  // page never has to send it back to the browser to "keep" it.
+  const apiToken = str(b['chatwoot_api_token']);
+  const clearToken = !!b['clear_chatwoot_api_token'];
+  if (apiToken && !clearToken && !validChatwootApiToken(apiToken)) return renderEmail(c, { error: 'That does not look like a Chatwoot API access token.' }, 400);
   const ws = c.get('ws');
   await ws.run('UPDATE workspaces SET chatwoot_base_url = ?2 WHERE workspace_id = ?1', baseUrl || null);
+  if (clearToken || apiToken) {
+    await ws.batch([
+      ws.prepare('UPDATE workspaces SET chatwoot_api_token = ?2 WHERE workspace_id = ?1', clearToken ? null : apiToken),
+      // Never the token itself.
+      auditStmt(ws, null, agentActor(c.get('auth')), 'chatwoot.api_token', clearToken ? 'cleared' : 'set'),
+    ]);
+  }
   let chatwootUrl: string | undefined;
   if (b['regenerate']) {
     const token = await createChatwootToken(ws);

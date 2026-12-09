@@ -42,9 +42,14 @@ app.use('*', async (c, next) => {
   // Signed-in pages and portal pages hold customer data: keep them out of
   // shared caches and the browser's back/forward and disk cache, so they
   // can't be recovered on a shared computer after logout.
-  if (c.res.status !== 101 && !c.res.headers.has('Cache-Control') && (c.get('auth') || c.req.path.startsWith('/p/'))) {
+  // Portal pages (magic links and the "email me a link" page) are reachable
+  // without signing in, and a link pasted somewhere public must not end up in
+  // a search index or a shared cache.
+  const portalPage = c.req.path.startsWith('/p/') || /^\/w\/[^/]+\/portal(\/|$)/.test(c.req.path);
+  if (c.res.status !== 101 && !c.res.headers.has('Cache-Control') && (c.get('auth') || portalPage)) {
     c.res.headers.set('Cache-Control', 'private, no-store');
   }
+  if (portalPage) c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
   if (c.res.headers.get('X-FD-Embed') === '1') {
     c.res.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
     c.res.headers.delete('X-FD-Embed');
