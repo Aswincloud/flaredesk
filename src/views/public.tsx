@@ -5,6 +5,8 @@ import { translator, type MessageKey } from '../lib/i18n';
 import type { FieldRow } from '../lib/fields';
 import { FieldInputs } from './settings';
 import { StatusBadge, Thread, type AttachmentRow } from './tickets';
+import type { SsoProvider } from '../lib/sso';
+import { SsoLinks } from './sso';
 
 export function WebFormPage({
   w,
@@ -103,13 +105,19 @@ export function WebFormDone({ w, number, link }: { w: WorkspaceRow; number: numb
   );
 }
 
-export function PortalRequestPage({ w, csrf, sent, error }: { w: WorkspaceRow; csrf: string; sent?: boolean; error?: string }) {
+export function PortalRequestPage({ w, csrf, sent, error, providers = [] }: { w: WorkspaceRow; csrf: string; sent?: boolean; error?: string; providers?: SsoProvider[] }) {
   const tr = translator(w.locale);
   return (
     <PublicLayout title={tr('portal.title', { workspace: w.name })} csrf={csrf} lang={w.locale} w={w}>
       <section class="card">
         <h1>{tr('portal.title', { workspace: w.name })}</h1>
         <Flash error={error} notice={sent ? tr('portal.sent') : undefined} />
+        <SsoLinks
+          providers={providers}
+          href={(p) => `/w/${w.slug}/portal/sso/${p}`}
+          label={(provider) => tr('portal.sso_continue', { provider })}
+          divider={tr('portal.sso_or_email')}
+        />
         <form method="post" action={`/w/${w.slug}/portal`} class="stack">
           <Csrf token={csrf} />
           <label>

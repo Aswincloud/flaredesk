@@ -19,20 +19,34 @@ export function ProviderLogo({ provider }: { provider: SsoProvider }) {
   return raw(`<svg class="sso-logo" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${LOGOS[provider]}</svg>`);
 }
 
-/** "Continue with …" links on the login page (a GET starts a login round trip). */
-export function SsoLinks({ providers }: { providers: SsoProvider[] }) {
+/**
+ * "Continue with …" links (a GET starts the round trip, so no form-action
+ * trouble with the off-site redirect). The login page uses the defaults; the
+ * customer portal passes its own start path and translated labels.
+ */
+export function SsoLinks({
+  providers,
+  href = (p) => `/auth/sso/${p}`,
+  label = (name) => `Continue with ${name}`,
+  divider = 'or with your email',
+}: {
+  providers: SsoProvider[];
+  href?: (p: SsoProvider) => string;
+  label?: (providerName: string) => string;
+  divider?: string;
+}) {
   if (!providers.length) return null;
   return (
     <>
       <div class="sso-buttons">
         {providers.map((p) => (
-          <a class="button secondary sso-btn" href={`/auth/sso/${p}`}>
-            <ProviderLogo provider={p} /> Continue with {PROVIDER_LABEL[p]}
+          <a class="button secondary sso-btn" href={href(p)}>
+            <ProviderLogo provider={p} /> {label(PROVIDER_LABEL[p])}
           </a>
         ))}
       </div>
       <p class="sso-divider" role="separator">
-        or with your email
+        {divider}
       </p>
     </>
   );
