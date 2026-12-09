@@ -14,6 +14,18 @@ export interface Env {
   // Public base URL used in emails sent outside a request (cron, inbound mail).
   PUBLIC_URL?: string;
   RESEND_API_KEY?: string;
+  // Single sign-on, broker mode (takes precedence when both are set).
+  AUTH_BROKER_URL?: string;
+  AUTH_BROKER_SITE?: string;
+  RELAY_SECRET?: string;
+  // Single sign-on, direct mode: the install's own OAuth apps.
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  MICROSOFT_TENANT_ID?: string;
+  /** Optional key (32+ chars) for SSO flow cookies; derived from the mode's secrets when unset. */
+  SSO_STATE_SECRET?: string;
   // Only present inside the vitest pool.
   TEST_MIGRATIONS: import('cloudflare:test').D1Migration[];
 }

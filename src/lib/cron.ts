@@ -207,6 +207,7 @@ export async function runCron(deps: Deps, t = now()): Promise<CronReport> {
     deps.env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?1').bind(t - DAY),
     deps.env.DB.prepare('DELETE FROM password_resets WHERE expires_at < ?1').bind(t - DAY),
     deps.env.DB.prepare('DELETE FROM login_challenges WHERE expires_at < ?1').bind(t),
+    deps.env.DB.prepare('DELETE FROM sso_used_nonces WHERE expires_at < ?1').bind(t),
   ]);
   return report;
 }

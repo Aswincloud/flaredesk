@@ -293,6 +293,8 @@ settings.post('/settings/team/:id/remove', async (c) => {
     // No way back in: invites they left pending and reset links already mailed.
     ws.prepare('DELETE FROM invites WHERE workspace_id = ?1 AND created_by = ?2 AND accepted_at IS NULL', m.id),
     ws.prepare('DELETE FROM password_resets WHERE workspace_id = ?1 AND user_id = ?2', m.id),
+    // Linked Google / Microsoft accounts are a way in too.
+    ws.prepare('DELETE FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     ws.prepare('DELETE FROM memberships WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     ws.prepare('DELETE FROM group_members WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     ws.prepare('DELETE FROM notifications WHERE workspace_id = ?1 AND user_id = ?2', m.id),
