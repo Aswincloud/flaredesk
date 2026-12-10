@@ -926,8 +926,9 @@ export async function deleteTickets(env: Env, ws: Scoped, ticketIds: string[], n
       // Stored webhook payloads are full copies of the ticket and its
       // messages (subject, body, requester name): deleting the ticket must
       // delete them too, or erasure and retention leave the content behind
-      // (and a pending retry would still send it).
-      ws.prepare(`DELETE FROM webhook_deliveries WHERE workspace_id = ?1 AND json_extract(payload, '$.data.ticket.id') ${IN}`, ids),
+      // (and a pending retry would still send it). json_valid keeps one odd
+      // row from failing the whole delete.
+      ws.prepare(`DELETE FROM webhook_deliveries WHERE workspace_id = ?1 AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.data.ticket.id') END ${IN}`, ids),
       ws.prepare(`DELETE FROM ticket_links WHERE workspace_id = ?1 AND (ticket_id ${IN} OR other_id ${IN})`, ids),
       ws.prepare(`DELETE FROM tickets WHERE workspace_id = ?1 AND id ${IN}`, ids),
     ]);
