@@ -7,7 +7,7 @@ import { now, scoped } from '../lib/db';
 import { str } from '../lib/http';
 import { sendMail } from '../lib/mailer';
 import { clientIp, rateLimit } from '../lib/ratelimit';
-import { createSession, requireAgent } from '../lib/session';
+import { createSession, destroySession, requireAgent } from '../lib/session';
 import { EMAIL_RE } from '../lib/text';
 import { fromAddress } from '../lib/tickets';
 import type { WorkspaceRow } from '../lib/context';
@@ -542,6 +542,8 @@ account.post('/reset/:token', async (c) => {
     await startChallenge(c, r.workspace_id, r.user_id);
     return c.redirect('/login/2fa', 303);
   }
+  // Rotate: drop a session this browser held for another account.
+  await destroySession(c);
   await createSession(c, r.workspace_id, r.user_id);
   return c.redirect('/tickets', 303);
 });

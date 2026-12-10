@@ -1,4 +1,4 @@
-import type { AppContext, WorkspaceRow } from './context';
+import { publicOrigin, type AppContext, type WorkspaceRow } from './context';
 import { sendMail } from './mailer';
 import { fromAddress } from './tickets';
 import { randomToken, sha256Hex } from './crypto';
@@ -61,7 +61,7 @@ export async function alertFailedSecondFactor(c: AppContext, workspaceId: string
     subject: `Failed sign-in to ${w.name}`,
     text:
       `Someone signed in to ${w.name} with your password but entered wrong two-factor codes ${MAX_ATTEMPTS} times.\n\n` +
-      `If this wasn't you, change your password now: ${new URL(c.req.url).origin}/account\n`,
+      `If this wasn't you, change your password now: ${publicOrigin(c.env, c.req.url)}/account\n`,
     headers: { 'Auto-Submitted': 'auto-generated' },
   });
 }
