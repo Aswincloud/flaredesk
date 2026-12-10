@@ -923,6 +923,11 @@ export async function deleteTickets(env: Env, ws: Scoped, ticketIds: string[], n
       ws.prepare(`DELETE FROM rule_checks WHERE workspace_id = ?1 AND ticket_id ${IN}`, ids),
       ws.prepare(`DELETE FROM scheduled_messages WHERE workspace_id = ?1 AND ticket_id ${IN}`, ids),
       ws.prepare(`DELETE FROM side_threads WHERE workspace_id = ?1 AND ticket_id ${IN}`, ids),
+      // Stored webhook payloads are full copies of the ticket and its
+      // messages (subject, body, requester name): deleting the ticket must
+      // delete them too, or erasure and retention leave the content behind
+      // (and a pending retry would still send it).
+      ws.prepare(`DELETE FROM webhook_deliveries WHERE workspace_id = ?1 AND json_extract(payload, '$.data.ticket.id') ${IN}`, ids),
       ws.prepare(`DELETE FROM ticket_links WHERE workspace_id = ?1 AND (ticket_id ${IN} OR other_id ${IN})`, ids),
       ws.prepare(`DELETE FROM tickets WHERE workspace_id = ?1 AND id ${IN}`, ids),
     ]);
