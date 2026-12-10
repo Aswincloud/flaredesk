@@ -84,17 +84,17 @@ publicRoutes.post('/w/:slug/new', async (c) => {
   const values = { name: str(b['name']), email: normEmail(str(b['email'])), subject: str(b['subject']), body: str(b['body']) };
   const csrf = c.get('csrf');
   if (!(await rateLimit(c.env.DB, w.id, `webform:${clientIp(c.req.raw)}`, 5, 10 * 60 * 1000))) {
-    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error="Too many requests from your network. Please try again later." />, 429);
+    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={t_(w.locale, 'error.rate_limited')} />, 429);
   }
   // Bots that fill the honeypot, and blocked senders, get a convincing success page and nothing else.
   if (str(b['website'])) return c.html(<WebFormDone w={w} number={0} link={`/w/${w.slug}/new`} />);
   if (EMAIL_RE.test(values.email) && (await isBlocked(scoped(c.env.DB, w.id), values.email))) return c.html(<WebFormDone w={w} number={0} link={`/w/${w.slug}/new`} />);
   let error = '';
-  if (!EMAIL_RE.test(values.email)) error = 'Please enter a valid email address.';
-  else if (!values.subject) error = 'Please add a subject.';
-  else if (!values.body) error = 'Please describe your request.';
+  if (!EMAIL_RE.test(values.email)) error = t_(w.locale, 'error.email');
+  else if (!values.subject) error = t_(w.locale, 'error.subject');
+  else if (!values.body) error = t_(w.locale, 'error.body');
   const files = await filesFrom(b['files']);
-  if (!error && tooLarge(files)) error = `Attachments are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each.`;
+  if (!error && tooLarge(files)) error = t_(w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 });
   const ws = scoped(c.env.DB, w.id);
   // Only fields marked public can be set from here.
   const fields = await listFields(ws, true);
@@ -138,9 +138,9 @@ publicRoutes.post('/w/:slug/portal', async (c) => {
   const b = await c.req.parseBody();
   const email = normEmail(str(b['email']));
   if (!(await rateLimit(c.env.DB, w.id, `portal-link:${clientIp(c.req.raw)}`, 5, 15 * 60 * 1000))) {
-    return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error="Too many requests. Please try again later." />, 429);
+    return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error={t_(w.locale, 'error.rate_limited')} />, 429);
   }
-  if (!EMAIL_RE.test(email)) return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error="Please enter a valid email address." />, 400);
+  if (!EMAIL_RE.test(email)) return c.html(<PortalRequestPage w={w} csrf={c.get('csrf')} providers={ssoProviders(c.env)} error={t_(w.locale, 'error.email')} />, 400);
   const ws = scoped(c.env.DB, w.id);
   const contact = await ws.first<{ id: string }>('SELECT id FROM contacts WHERE workspace_id = ?1 AND email = ?2', email);
   // Same answer whether or not we know the address, so it can't be used to probe for customers.
@@ -274,13 +274,13 @@ publicRoutes.post('/p/:token/new', async (c) => {
     const fv = Object.fromEntries(Object.entries(fieldInput).map(([k, v]) => [k, typeof v === 'string' ? v : '']));
     return c.html(<WebFormPage w={p.w} csrf={c.get('csrf')} values={values} error={error} fields={fields} fieldValues={fv} portal={{ token, email: contact.email }} />, status);
   };
-  if (!(await rateLimit(c.env.DB, p.w.id, `portal-new:${contact.id}`, 10, 60 * 60 * 1000))) return page('Too many requests. Please try again later.', 429);
+  if (!(await rateLimit(c.env.DB, p.w.id, `portal-new:${contact.id}`, 10, 60 * 60 * 1000))) return page(t_(p.w.locale, 'error.rate_limited'), 429);
   let error = '';
-  if (!values.subject) error = 'Please add a subject.';
-  else if (values.subject.length > 250) error = 'Please keep the subject under 250 characters.';
-  else if (!values.body) error = 'Please describe your request.';
+  if (!values.subject) error = t_(p.w.locale, 'error.subject');
+  else if (values.subject.length > 250) error = t_(p.w.locale, 'error.subject_long', { max: 250 });
+  else if (!values.body) error = t_(p.w.locale, 'error.body');
   const files = await filesFrom(b['files']);
-  if (!error && tooLarge(files)) error = `Attachments are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each.`;
+  if (!error && tooLarge(files)) error = t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 });
   for (const f of fields) {
     if (error || !(f.id in fieldInput)) continue;
     const v = normalizeValue(f, fieldInput[f.id]);
@@ -341,7 +341,7 @@ publicRoutes.get('/p/:token/t/:n', async (c) => {
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
   if (!t) return noTicket(c, p);
-  const notice = c.req.query('sent') ? 'Your reply was added.' : c.req.query('solved') ? t_(p.w.locale, 'portal.solved_notice') : undefined;
+  const notice = c.req.query('sent') ? t_(p.w.locale, 'portal.reply_sent') : c.req.query('solved') ? t_(p.w.locale, 'portal.solved_notice') : undefined;
   return renderPortalTicket(c, p, t, notice ? { notice } : {});
 });
 
@@ -363,20 +363,20 @@ publicRoutes.post('/p/:token/t/:n/reply', async (c) => {
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
   if (!t) return noTicket(c, p);
-  if (t.status === 'closed') return renderPortalTicket(c, p, t, { error: 'This request is closed.' }, 400);
+  if (t.status === 'closed') return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'portal.closed') }, 400);
   const b = await c.req.parseBody({ all: true });
   const body = str(b['body']);
   const files = await filesFrom(b['files']);
-  if (!body) return renderPortalTicket(c, p, t, { error: 'Please write a message.' }, 400);
-  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: 'Attachments are limited to 10 MB each.' }, 400);
+  if (!body) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_empty') }, 400);
+  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 }) }, 400);
   if (!(await rateLimit(c.env.DB, p.w.id, `portal-reply:${p.tok.contact_id}`, 20, 10 * 60 * 1000))) {
-    return renderPortalTicket(c, p, t, { error: 'Too many replies. Please wait a few minutes.' }, 429);
+    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_rate') }, 429);
   }
   const contact = await getContact(p.ws, t.contact_id);
   // Blocking a sender drops their mail and web forms; a portal link they
   // already hold (valid 30 days) must not stay open as a way to keep writing.
   if (contact?.email && (await isBlocked(p.ws, contact.email))) {
-    return renderPortalTicket(c, p, t, { error: 'Replies to this request are not being accepted.' }, 403);
+    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_refused') }, 403);
   }
   const deps = depsFrom(c);
   const { message } = await addMessage(deps, p.ws, p.w, t, {
