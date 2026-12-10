@@ -142,6 +142,11 @@ urgent), so they never undo a later manual change. A dropdown field shown on the
 web form (e.g. *Topic*) plus a rule on it is an easy way to route requests.
 "Quiet" rules (e.g. *pending, quiet for 72 hours → reply "any news?", add tag*) fire once per
 quiet spell; any later activity on the ticket starts a new one.
+*Reply to requester* is automatic mail, so it follows the same rules as the
+acknowledgement: at most 5 per address per hour, never in answer to automated
+mail (auto-replies, bounces, mailing lists), and marked `Auto-Submitted`. A
+skipped reply shows in the ticket's activity log; the rule's other actions
+still apply.
 
 ## Customers
 
