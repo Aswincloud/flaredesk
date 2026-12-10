@@ -399,6 +399,13 @@ export interface CreateTicketInput {
   authorType?: 'agent' | 'contact';
   /** Send the auto-acknowledgement (subject to the workspace setting). */
   acknowledge?: boolean;
+  /** Came from an auto-reply, bounce or list mail: rules must not answer it either. */
+  automated?: boolean;
+  /**
+   * The requester's address needs no "unverified sender" warning: an agent
+   * entered it, or the ticket continues one that was already verified.
+   */
+  requesterVerified?: boolean;
   /** First message is an internal note (e.g. a note split into its own ticket). */
   internal?: boolean;
   /** Custom field values (validated input keyed by field id), saved before rules run. */
@@ -526,7 +533,7 @@ export async function createTicket(deps: Deps, ws: Scoped, w: WorkspaceRow, inpu
   let result = ticket;
   try {
     const { runRules } = await import('./rules');
-    result = await runRules(deps, ws, w, ticket, 'created', body);
+    result = await runRules(deps, ws, w, ticket, 'created', body, undefined, { automated: !!input.automated });
   } catch (e) {
     // A broken rule must never lose an incoming ticket.
     console.warn('rules failed', e);
@@ -637,6 +644,9 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
   await ws.batch(stmts);
 
   if (mailsOut && !input.silent) {
+    // Mail no person wrote (a rule's reply) says so, like the acknowledgement:
+    // other systems' auto-responders then leave it alone instead of answering.
+    const autoHeader: Record<string, string> = input.authorType === 'system' ? { 'Auto-Submitted': 'auto-replied' } : {};
     const contact = await getContact(ws, ticket.contact_id);
     if (contact?.email) {
       const token = await createPortalToken(ws, contact.id);
@@ -647,7 +657,7 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
         subject: ticketSubject(ticket),
         text: `${body}\n\n--\n${i18n(w.locale, 'mail.reply_footer', { url: portalUrl(deps.origin, token) })}\n`,
         ticketId: ticket.id,
-        headers: { 'Message-ID': message.email_message_id!, ...thread },
+        headers: { 'Message-ID': message.email_message_id!, ...autoHeader, ...thread },
       });
     }
     // CCs get the reply too, but never the requester's portal link (it opens all their tickets).
@@ -660,7 +670,7 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
         subject: ticketSubject(ticket),
         text: `${body}\n\n--\n${i18n(w.locale, 'mail.cc_footer', { number: ticket.number })}\n`,
         ticketId: ticket.id,
-        headers: { 'Message-ID': message.email_message_id!, ...thread },
+        headers: { 'Message-ID': message.email_message_id!, ...autoHeader, ...thread },
       });
     }
   }

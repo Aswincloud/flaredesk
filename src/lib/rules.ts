@@ -4,8 +4,10 @@ import type { Deps, Member, WorkspaceRow } from './context';
 import type { Scoped } from './db';
 import type { GroupRow } from './groups';
 import { fieldValues, type FieldRow } from './fields';
+import { rateLimit } from './ratelimit';
 import {
   addMessage,
+  MAX_ACKS_PER_HOUR,
   getContact,
   isPriority,
   isStatus,
@@ -206,6 +208,8 @@ export async function runRules(
   event: RuleEvent,
   firstMessage: string | null = null,
   prev?: { ticket: TicketRow; tags?: string[]; fields?: Record<string, string> },
+  /** `automated`: the ticket came from an auto-reply, bounce or list mail; never answer those. */
+  opts: { automated?: boolean } = {},
 ): Promise<TicketRow> {
   const rows = await ws.all<RuleRow>(
     'SELECT id, name, event, idle_hours, conditions, actions, active, position, run_count FROM rules WHERE workspace_id = ?1 AND event = ?2 AND active = 1 ORDER BY position, created_at LIMIT 50',
@@ -227,11 +231,11 @@ export async function runRules(
     if (event === 'updated' && (!rule.conditions.length || (before && matches(rule.conditions, before)))) continue;
     fired.push(rule);
   }
-  return applyRules(deps, ws, w, ticket, fired, tags);
+  return applyRules(deps, ws, w, ticket, fired, tags, opts);
 }
 
 /** Applies fired rules' actions as one merged update (later rules win per field) plus their notes. */
-async function applyRules(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, fired: ParsedRule[], tags: string[]): Promise<TicketRow> {
+async function applyRules(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, fired: ParsedRule[], tags: string[], opts: { automated?: boolean } = {}): Promise<TicketRow> {
   if (!fired.length) return ticket;
   const changes: TicketChanges = {};
   const addTags = new Set<string>();
@@ -286,11 +290,26 @@ async function applyRules(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: Ticke
   if (reply) {
     const contact = await getContact(ws, next.contact_id);
     if (contact?.email) {
-      // The customer sees the workspace as the author, never the internal rule name.
-      const body = renderMacro(reply, { ticket: next, contact, agent: { name: w.name }, workspace: w });
-      next = (await addMessage(deps, ws, w, next, { body, public: true, authorType: 'system', actor: { ...SYSTEM, name: w.name } })).ticket;
-      // The message itself is authored as the workspace, so record which rule sent it.
-      await auditStmt(ws, next.id, actor, 'rule.reply').run();
+      // A rule reply is an automatic mail to an address nobody has verified
+      // (From: on inbound mail is forgeable), exactly like the
+      // acknowledgement, so it gets the same two guards: never answer
+      // automated mail (auto-replies, bounces, lists: that is how mail loops
+      // start), and a cap per address so the desk can't be used to flood a
+      // third party. The rule's other actions still apply; the skip is logged.
+      const skipped = opts.automated
+        ? 'automated sender'
+        : (await rateLimit(deps.env.DB, w.id, `rule-reply-to:${contact.email}`, MAX_ACKS_PER_HOUR, 3600_000))
+          ? null
+          : 'too many automatic replies to this address in the last hour';
+      if (skipped) {
+        await auditStmt(ws, next.id, actor, 'rule.reply_skipped', skipped).run();
+      } else {
+        // The customer sees the workspace as the author, never the internal rule name.
+        const body = renderMacro(reply, { ticket: next, contact, agent: { name: w.name }, workspace: w });
+        next = (await addMessage(deps, ws, w, next, { body, public: true, authorType: 'system', actor: { ...SYSTEM, name: w.name } })).ticket;
+        // The message itself is authored as the workspace, so record which rule sent it.
+        await auditStmt(ws, next.id, actor, 'rule.reply').run();
+      }
     }
   }
   return next;
