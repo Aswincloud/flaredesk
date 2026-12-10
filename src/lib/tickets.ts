@@ -450,6 +450,7 @@ export async function createTicket(deps: Deps, ws: Scoped, w: WorkspaceRow, inpu
     sla_breached_at: null,
     created_at: t,
     updated_at: t,
+    requester_verified: input.requesterVerified ? 1 : 0,
   };
   const authorType = input.authorType ?? 'contact';
   const message: MessageRow = {
@@ -468,8 +469,8 @@ export async function createTicket(deps: Deps, ws: Scoped, w: WorkspaceRow, inpu
   const stmts = [
     ws.prepare(
       `INSERT INTO tickets (workspace_id, id, number, subject, status, priority, assignee_id, contact_id, channel, external_ref, external_url,
-         first_response_due_at, resolution_due_at, created_at, updated_at, group_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)`,
+         first_response_due_at, resolution_due_at, created_at, updated_at, group_id, requester_verified)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?16)`,
       ticket.id,
       number,
       subject,
@@ -484,6 +485,7 @@ export async function createTicket(deps: Deps, ws: Scoped, w: WorkspaceRow, inpu
       ticket.resolution_due_at,
       t,
       groupId,
+      input.requesterVerified ? 1 : 0,
     ),
     insertMessageStmt(ws, message),
     ...tags.flatMap((tag) => tagStmts(ws, ticket.id, tag)),

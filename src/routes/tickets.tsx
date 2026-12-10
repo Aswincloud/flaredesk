@@ -235,6 +235,9 @@ tickets.post('/tickets/new', async (c) => {
     actor: agentActor(auth),
     authorType: 'agent',
     acknowledge: false,
+    // Not a web-form submission: a teammate entered the address, and no
+    // on-screen link exists that a stranger could hold.
+    requesterVerified: true,
     fields: { input: fieldInput, defs: fields },
   });
   return c.redirect(`/tickets/${ticket.number}`, 303);

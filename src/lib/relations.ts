@@ -149,6 +149,8 @@ export async function splitMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, tick
     acknowledge: false,
     // An internal note must stay internal in webhooks and triage too.
     internal: !msg.public,
+    // Same requester, same proof: a split must not bring the warning back.
+    requesterVerified: !!ticket.requester_verified,
   });
   await ws.batch([
     ws.prepare(
