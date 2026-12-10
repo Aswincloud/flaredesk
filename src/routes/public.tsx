@@ -4,12 +4,12 @@ import { depsFrom } from '../lib/context';
 import { scoped, type Scoped } from '../lib/db';
 import { downloadResponse, filesFrom, str, tooLarge } from '../lib/http';
 import { sendMail } from '../lib/mailer';
-import { createPortalToken, findPortalToken, portalUrl, type PortalToken } from '../lib/portal';
+import { createPortalToken, findPortalToken, portalTokenWorkspace, portalUrl, type PortalToken } from '../lib/portal';
 import { clientIp, rateLimit } from '../lib/ratelimit';
 import { EMAIL_RE, normEmail } from '../lib/text';
 import { addMessage, createTicket, fromAddress, getContact, getTicket, MAX_ATTACHMENT_BYTES, updateTicket, type MessageRow, type TicketRow } from '../lib/tickets';
 import { workspaceBySlug } from '../lib/workspace';
-import { forVisitor } from '../lib/i18n';
+import { forVisitor, negotiate } from '../lib/i18n';
 import { publishedCount } from './kb';
 import { t as t_ } from '../lib/i18n';
 import { auditStmt } from '../lib/audit';
@@ -17,7 +17,7 @@ import { emitWebhook } from '../lib/webhooks';
 import { alertBadRating } from '../lib/csat';
 import { isBlocked } from '../lib/blocklist';
 import { fieldInputFromForm, listFields, normalizeValue } from '../lib/fields';
-import { PortalHome, PortalRequestPage, PortalThread, PortalTicket, WebFormDone, WebFormPage } from '../views/public';
+import { PortalHome, PortalRequestPage, PortalThread, PortalTicket, PublicNotice, WebFormDone, WebFormPage } from '../views/public';
 import type { AttachmentRow } from '../views/tickets';
 import { widgetScript } from '../lib/widget';
 import { brandCss } from '../lib/brand';
@@ -31,7 +31,14 @@ function visitorWorkspace<T extends { locale: string }>(c: { req: { header(name:
 
 export const publicRoutes = new Hono<HonoEnv>();
 
-const notFound = (c: AppContext) => c.text('Not found', 404);
+/** Files and images: nobody reads these as a page. */
+const missing = (c: AppContext) => c.text('Not found', 404);
+
+/** No such help desk (or file): a real page in the visitor's language, not a bare line of text. */
+const notFound = (c: AppContext) => {
+  const lang = negotiate(c.req.header('Accept-Language'), 'en');
+  return c.html(<PublicNotice lang={lang} title={t_(lang, 'public.not_found_title')} message={t_(lang, 'public.not_found_body')} />, 404);
+};
 
 // ------------------------------------------------------------ web form
 
@@ -50,7 +57,7 @@ publicRoutes.get('/w/:slug/brand.css', async (c) => {
 publicRoutes.get('/w/:slug/logo', async (c) => {
   const w = await workspaceBySlug(c.env.DB, c.req.param('slug'));
   const obj = w?.brand_logo_key && c.env.FILES ? await c.env.FILES.get(w.brand_logo_key) : null;
-  if (!obj) return notFound(c);
+  if (!obj) return missing(c);
   return c.body(obj.body, 200, {
     'Content-Type': obj.httpMetadata?.contentType ?? 'application/octet-stream',
     'Cache-Control': 'public, max-age=86400',
@@ -176,13 +183,46 @@ async function portalTicket(p: PortalCtx, n: string): Promise<TicketRow | null> 
   return t;
 }
 
-const expired = (c: AppContext) =>
-  c.html(
-    <p>
-      This link is invalid or has expired. Ask for a new one from the page where you contacted us.
-    </p>,
+/**
+ * A portal link that opens nothing. When we still know which help desk issued
+ * it (an expired link, kept for a while by the cron for exactly this), the
+ * customer gets that desk's page with a button to have a fresh link emailed;
+ * otherwise a plain "not valid" page. Either way nothing about the requests
+ * behind the link is shown.
+ */
+async function expired(c: AppContext) {
+  const workspaceId = await portalTokenWorkspace(c.env.DB, c.req.param('token') ?? '');
+  const w = workspaceId
+    ? visitorWorkspace(c, await scoped(c.env.DB, workspaceId).first<WorkspaceRow>('SELECT * FROM workspaces WHERE workspace_id = ?1'))
+    : null;
+  if (w) {
+    return c.html(
+      <PublicNotice
+        w={w}
+        title={t_(w.locale, 'portal.expired_title')}
+        message={t_(w.locale, 'portal.expired_body')}
+        action={{ href: `/w/${w.slug}/portal`, label: t_(w.locale, 'portal.new_link') }}
+      />,
+      404,
+    );
+  }
+  const lang = negotiate(c.req.header('Accept-Language'), 'en');
+  return c.html(<PublicNotice lang={lang} title={t_(lang, 'portal.invalid_title')} message={t_(lang, 'portal.invalid_body')} />, 404);
+}
+
+/** A valid link asked for a request it may not see (or that is gone). */
+function noTicket(c: AppContext, p: PortalCtx) {
+  return c.html(
+    <PublicNotice
+      w={p.w}
+      title={t_(p.w.locale, 'portal.no_ticket_title')}
+      message={t_(p.w.locale, 'portal.no_ticket_body')}
+      // Single-request links have no list to go back to.
+      action={p.tok.ticket_id ? undefined : { href: `/p/${c.req.param('token')}`, label: t_(p.w.locale, 'portal.all_requests') }}
+    />,
     404,
   );
+}
 
 publicRoutes.get('/p/:token', async (c) => {
   const p = await portal(c);
@@ -300,7 +340,7 @@ publicRoutes.get('/p/:token/t/:n', async (c) => {
   const p = await portal(c);
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
-  if (!t) return notFound(c);
+  if (!t) return noTicket(c, p);
   const notice = c.req.query('sent') ? 'Your reply was added.' : c.req.query('solved') ? t_(p.w.locale, 'portal.solved_notice') : undefined;
   return renderPortalTicket(c, p, t, notice ? { notice } : {});
 });
@@ -322,7 +362,7 @@ publicRoutes.post('/p/:token/t/:n/reply', async (c) => {
   const p = await portal(c);
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
-  if (!t) return notFound(c);
+  if (!t) return noTicket(c, p);
   if (t.status === 'closed') return renderPortalTicket(c, p, t, { error: 'This request is closed.' }, 400);
   const b = await c.req.parseBody({ all: true });
   const body = str(b['body']);
@@ -358,7 +398,7 @@ publicRoutes.post('/p/:token/t/:n/solve', async (c) => {
   const p = await portal(c);
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
-  if (!t) return notFound(c);
+  if (!t) return noTicket(c, p);
   if (t.status === 'solved' || t.status === 'closed') return c.redirect(`/p/${c.req.param('token')}/t/${t.number}`, 303);
   const contact = await getContact(p.ws, t.contact_id);
   const actor = { type: 'contact' as const, id: contact?.id ?? null, name: contact?.name ?? contact?.email ?? 'Requester' };
@@ -373,7 +413,7 @@ publicRoutes.post('/p/:token/t/:n/rate', async (c) => {
   const p = await portal(c);
   if (!p) return expired(c);
   const t = await portalTicket(p, c.req.param('n'));
-  if (!t) return notFound(c);
+  if (!t) return noTicket(c, p);
   if (t.status !== 'solved' && t.status !== 'closed') return renderPortalTicket(c, p, t, {}, 400);
   const rating = str((await c.req.parseBody())['rating']);
   if (rating !== 'good' && rating !== 'bad') return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'csat.choose') }, 400);
@@ -404,8 +444,8 @@ publicRoutes.get('/p/:token/a/:id', async (c) => {
     c.req.param('id'),
     p.tok.contact_id,
   );
-  if (!a || (p.tok.ticket_id && p.tok.ticket_id !== a.ticket_id) || !c.env.FILES) return notFound(c);
+  if (!a || (p.tok.ticket_id && p.tok.ticket_id !== a.ticket_id) || !c.env.FILES) return missing(c);
   const obj = await c.env.FILES.get(a.r2_key);
-  if (!obj) return notFound(c);
+  if (!obj) return missing(c);
   return downloadResponse(obj, a.filename, a.content_type);
 });

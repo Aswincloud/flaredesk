@@ -42,7 +42,7 @@ import { workspaceBySlug } from '../lib/workspace';
 import { PortalRequestPage } from '../views/public';
 import { Layout } from '../views/layout';
 import { SsoContinue, WorkspacePicker } from '../views/sso';
-import { findInvite, InvitePage, LoginPage } from './auth';
+import { findInvite, inviteGone, InvitePage, LoginPage } from './auth';
 
 // Sign-in, invite acceptance and account linking with Google / Microsoft.
 //
@@ -134,7 +134,7 @@ sso.post('/invite/:token/sso/:provider', async (c) => {
   const a = activeProvider(c, c.req.param('provider'));
   if (!a) return c.notFound();
   const token = c.req.param('token');
-  if (!(await findInvite(c.env.DB, token))) return c.text('This invite link is invalid or has expired.', 404);
+  if (!(await findInvite(c.env.DB, token))) return inviteGone(c);
   if (!(await rateLimit(c.env.DB, '', `sso-ip:${clientIp(c.req.raw)}`, 30, RATE_WINDOW))) return c.text('Too many attempts. Try again in 15 minutes.', 429);
   return beginSso(c, a.mode, a.provider, { k: 'invite', t: token }, true);
 });
@@ -339,13 +339,13 @@ async function completeLogin(c: AppContext, cand: Candidate, id: Identity) {
 
 async function inviteError(c: AppContext, token: string, error: string, status: 400 | 403 | 409 = 400) {
   const invite = await findInvite(c.env.DB, token);
-  if (!invite) return c.text('This invite link is invalid or has expired.', 404);
+  if (!invite) return inviteGone(c);
   return c.html(<InvitePage csrf={c.get('csrf')} invite={invite} token={token} error={error} providers={ssoProviders(c.env)} />, status);
 }
 
 async function finishInvite(c: AppContext, token: string, id: Identity) {
   const invite = await findInvite(c.env.DB, token);
-  if (!invite) return c.text('This invite link is invalid or has expired.', 404);
+  if (!invite) return inviteGone(c);
   const ws = scoped(c.env.DB, invite.workspace_id);
   const label = `${PROVIDER_LABEL[id.provider]} ${id.email}`;
   const want = invite.email.toLowerCase();
@@ -367,7 +367,7 @@ async function finishInvite(c: AppContext, token: string, id: Identity) {
   const t = now();
   // Claim the invite first, so two tabs can't both turn it into an account.
   const claim = await ws.run('UPDATE invites SET accepted_at = ?2 WHERE workspace_id = ?1 AND id = ?3 AND accepted_at IS NULL', t, invite.id);
-  if (!claim.meta.changes) return c.text('This invite link is invalid or has expired.', 404);
+  if (!claim.meta.changes) return inviteGone(c);
   const userId = newId();
   // Invites carry no name; the email's local part is a starting point the agent can edit.
   const name = (want.split('@')[0] ?? want).slice(0, 100) || want;
