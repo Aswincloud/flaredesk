@@ -49,6 +49,20 @@ describe('customer-facing dead ends', () => {
     expect((await visitor.post(`/p/${token}/t/1/reply`, { body: 'hello?' })).status).toBe(404);
   });
 
+  it('does not call a working link expired when it is used for something it does not cover', async () => {
+    const w = await makeWorkspace();
+    const visitor = new Browser();
+    const done = await (await visitor.post(`/w/${w.slug}/new`, { email: 'single@example.com', subject: 'One request', body: 'x' })).text();
+    const link = /https:\/\/desk\.test(\/p\/[A-Za-z0-9_-]+)/.exec(done)![1]!;
+    // A single-request link can't open new requests under that address.
+    const res = await visitor.get(`${link}/new`);
+    expect(res.status).toBe(404);
+    const html = await res.text();
+    expect(html).toContain('This link is not valid');
+    expect(html).not.toContain('This link has expired');
+    expect(html).not.toContain(`href="/w/${w.slug}/portal"`);
+  });
+
   it('answers in the visitor language', async () => {
     const w = await makeWorkspace();
     const { token } = await portalTokenFor(w.workspaceId, 'spaet@example.com');

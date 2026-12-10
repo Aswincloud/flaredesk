@@ -590,8 +590,8 @@ contacts.post('/contacts/:id/erase', async (c) => {
         email,
       )
     : [];
-  // Whole addresses only: erasing ann@x.test must not touch joann@x.test.
-  const pattern = new RegExp(`(?<![a-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-])`, 'gi');
+  // Whole addresses only: erasing ann@x.test must not touch joann@x.test or ann@x.test.uk.
+  const pattern = new RegExp(`(?<![a-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-]|\\.[a-z0-9])`, 'gi');
   const scrub = (text: string) => text.replace(pattern, '[erased]');
   const ccLog = email
     ? await ws.all<{ id: string; detail: string }>("SELECT id, detail FROM audit_log WHERE workspace_id = ?1 AND action = 'cc' AND instr(lower(detail), ?2) > 0 LIMIT 200", email)
@@ -601,7 +601,9 @@ contacts.post('/contacts/:id/erase', async (c) => {
   // can't be edited without breaking its signature, and must not be retried.
   const quoted = email
     ? (await ws.all<{ id: string; payload: string }>('SELECT id, payload FROM webhook_deliveries WHERE workspace_id = ?1 AND instr(lower(payload), ?2) > 0 LIMIT 500', email))
-        .filter((d) => scrub(d.payload) !== d.payload)
+        // In raw JSON a line break is the two characters \n; don't let that "n" pass for part of an address.
+        .map((d) => ({ id: d.id, text: d.payload.replace(/\\[nrt]/g, ' ') }))
+        .filter((d) => scrub(d.text) !== d.text)
         .map((d) => d.id)
     : [];
   const scrubbed = [

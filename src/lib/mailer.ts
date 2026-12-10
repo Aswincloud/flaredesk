@@ -171,7 +171,9 @@ export function encodeAddress(v: string): string {
   const m = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(v);
   if (!m) return v;
   const name = m[1]!.trim();
-  return name ? `${encodeWord(name)} <${m[2]}>` : `<${m[2]}>`;
+  if (!name) return `<${m[2]}>`;
+  // An ASCII name keeps its quotes (it may hold a comma); an encoded one needs none.
+  return /^[\x20-\x7e]*$/.test(name) ? `"${name}" <${m[2]}>` : `${encodeWord(name)} <${m[2]}>`;
 }
 
 function b64(s: string): string {

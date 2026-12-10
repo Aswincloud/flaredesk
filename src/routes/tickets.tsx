@@ -687,10 +687,13 @@ tickets.post('/tickets/:n{[0-9]+}/spam', async (c) => {
     // becomes an "opening message", merged-in replies can become internal
     // notes), so the check above can't vouch for a ticket that took part in
     // either. Such history is the team's work too: an admin decides.
-    const reshaped = await ws.first(
-      "SELECT 1 FROM ticket_links WHERE workspace_id = ?1 AND (ticket_id = ?2 OR other_id = ?2) AND kind IN ('merged_into', 'split_from') LIMIT 1",
-      ticket.id,
-    );
+    // The activity log is asked as well as the links: a link disappears when
+    // the ticket on its other end is deleted, the ticket's own log does not.
+    const reshaped =
+      (await ws.first(
+        "SELECT 1 FROM ticket_links WHERE workspace_id = ?1 AND (ticket_id = ?2 OR other_id = ?2) AND kind IN ('merged_into', 'split_from') LIMIT 1",
+        ticket.id,
+      )) ?? (await ws.first("SELECT 1 FROM audit_log WHERE workspace_id = ?1 AND ticket_id = ?2 AND action IN ('merge', 'split') LIMIT 1", ticket.id));
     if (reshaped) return renderTicket(c, ticket, { error: 'This ticket was split or merged, so it may hold replies from the team. Ask an admin to delete it.', status: 403 });
   }
   const pattern = !email ? null : block === 'domain' ? `@${email.split('@')[1]}` : block === 'address' ? email : null;

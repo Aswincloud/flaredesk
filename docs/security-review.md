@@ -152,6 +152,6 @@ Noted, not changed:
 - **Public help-center search** (`/w/<slug>/kb?q=`) is not rate limited the way
   suggestions are (#7); it costs about what the unfiltered page does.
 
-Test count when the fifth pass ended: 395 passing (66 files), typecheck clean.
+Test count when the fifth pass ended: 396 passing (66 files), typecheck clean.
 
 HARDENING EXHAUSTED

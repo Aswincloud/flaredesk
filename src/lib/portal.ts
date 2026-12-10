@@ -47,15 +47,19 @@ export async function findPortalToken(db: D1Database, token: string): Promise<Po
 }
 
 /**
- * The workspace a portal token belonged to, valid or expired, or null for a
- * token we never issued (or one already cleaned up). Grants nothing: use it
- * only to point the holder of a dead link at the right place to get a new one.
+ * The workspace a portal token belongs or belonged to and whether it has
+ * expired, or null for a token we never issued (or one already cleaned up).
+ * Grants nothing: use it only to tell the holder of a dead link where to get
+ * a new one.
  */
-export async function portalTokenWorkspace(db: D1Database, token: string): Promise<string | null> {
+export async function portalTokenWorkspace(db: D1Database, token: string): Promise<{ workspaceId: string; expired: boolean } | null> {
   if (!token || token.length > 100) return null;
   // Unscoped by necessity, like findPortalToken.
-  const row = await db.prepare('SELECT workspace_id FROM portal_tokens WHERE token_hash = ?1').bind(await sha256Hex(token)).first<{ workspace_id: string }>();
-  return row?.workspace_id ?? null;
+  const row = await db
+    .prepare('SELECT workspace_id, expires_at FROM portal_tokens WHERE token_hash = ?1')
+    .bind(await sha256Hex(token))
+    .first<{ workspace_id: string; expires_at: number }>();
+  return row ? { workspaceId: row.workspace_id, expired: row.expires_at < now() } : null;
 }
 
 export function portalUrl(origin: string, token: string): string {

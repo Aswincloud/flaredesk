@@ -191,11 +191,9 @@ async function portalTicket(p: PortalCtx, n: string): Promise<TicketRow | null> 
  * behind the link is shown.
  */
 async function expired(c: AppContext) {
-  const workspaceId = await portalTokenWorkspace(c.env.DB, c.req.param('token') ?? '');
-  const w = workspaceId
-    ? visitorWorkspace(c, await scoped(c.env.DB, workspaceId).first<WorkspaceRow>('SELECT * FROM workspaces WHERE workspace_id = ?1'))
-    : null;
-  if (w) {
+  const known = await portalTokenWorkspace(c.env.DB, c.req.param('token') ?? '');
+  const w = known ? visitorWorkspace(c, await scoped(c.env.DB, known.workspaceId).first<WorkspaceRow>('SELECT * FROM workspaces WHERE workspace_id = ?1')) : null;
+  if (w && known?.expired) {
     return c.html(
       <PublicNotice
         w={w}
@@ -206,8 +204,11 @@ async function expired(c: AppContext) {
       404,
     );
   }
-  const lang = negotiate(c.req.header('Accept-Language'), 'en');
-  return c.html(<PublicNotice lang={lang} title={t_(lang, 'portal.invalid_title')} message={t_(lang, 'portal.invalid_body')} />, 404);
+  // Never issued, or a working link used for something it doesn't cover (a
+  // single-request link asked for the full portal, a blocked sender): a new
+  // link would not change that, so none is offered.
+  const lang = w?.locale ?? negotiate(c.req.header('Accept-Language'), 'en');
+  return c.html(<PublicNotice w={w ?? undefined} lang={lang} title={t_(lang, 'portal.invalid_title')} message={t_(lang, 'portal.invalid_body')} />, 404);
 }
 
 /** A valid link asked for a request it may not see (or that is gone). */

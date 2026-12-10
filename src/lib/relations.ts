@@ -166,6 +166,7 @@ export async function splitMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, tick
     ws.prepare('DELETE FROM messages WHERE workspace_id = ?1 AND id = ?2', msg.id),
     linkStmt(ws, created.id, ticket.id, 'split_from'),
     auditStmt(ws, ticket.id, actor, 'split', `message moved to #${created.number}`),
+    auditStmt(ws, created.id, actor, 'split', `from #${ticket.number}`),
   ]);
   await addMessage(deps, ws, w, ticket, {
     body: `A message was split out into #${created.number} by ${actor.name ?? 'an agent'}.`,

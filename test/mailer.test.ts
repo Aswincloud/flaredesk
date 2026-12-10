@@ -48,6 +48,8 @@ describe('outbound mail', () => {
     const from = headerOf(raw, 'From');
     expect(from).toMatch(/ <support@example\.com>$/);
     expect(decodeWords(from)).toBe('Müller & Söhne Kundendienst <support@example.com>');
+    // An ASCII name keeps its quotes even when the address itself is not ASCII.
+    expect(headerOf(buildMime({ to: 'a@example.com', from: '"Acme, Inc." <support@bücher.example>', subject: 'Hi', text: 'x' }, {}), 'From')).toMatch(/^"Acme, Inc\." </);
     // ASCII names are left exactly as they were.
     expect(headerOf(buildMime({ to: 'a@example.com', from: '"Acme" <support@example.com>', subject: 'Hi', text: 'x' }, {}), 'From')).toBe('"Acme" <support@example.com>');
   });

@@ -51,6 +51,12 @@ describe('spam deletion by agents (#26)', () => {
     expect((await agent.post(`/tickets/${other}/spam`, { block: 'none' })).status).toBe(403);
     expect(await count("SELECT COUNT(*) AS n FROM messages WHERE workspace_id = ?1 AND body_text = 'A reply worth keeping'", w.workspaceId)).toBe(1);
 
+    // Still so after the emptied source ticket itself is gone (an admin deletes it, or retention does).
+    expect((await w.browser.post(`/tickets/${answered}/spam`, { block: 'none' })).status).toBe(303);
+    expect(await ticketCount(w, answered)).toBe(0);
+    expect((await agent.post(`/tickets/${other}/spam`, { block: 'none' })).status).toBe(403);
+    expect(await ticketCount(w, other)).toBe(1);
+
     // Untouched junk is still an agent's call.
     const junk = (await mail(w, 'junk@customer.test', `m3-${w.slug}@customer.test`)).ticket!;
     expect((await agent.post(`/tickets/${junk}/spam`, { block: 'none' })).status).toBe(303);
@@ -111,6 +117,8 @@ describe('deleting a ticket deletes its stored copies (#28)', () => {
     const cousin = `x${email}`;
     await w.browser.post(`/tickets/${theirs}/ccs`, { email });
     await w.browser.post(`/tickets/${theirs}/ccs`, { email: cousin });
+    const longer = `${email}.uk`;
+    await w.browser.post(`/tickets/${theirs}/ccs`, { email: longer });
     await w.browser.post(`/tickets/${mine}/merge`, { into: String(theirs) });
 
     const payloads = () => count("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE workspace_id = ?1 AND instr(payload, ?2) > 0", w.workspaceId, email);
@@ -134,6 +142,7 @@ describe('deleting a ticket deletes its stored copies (#28)', () => {
     expect(await count("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE workspace_id = ?1 AND json_extract(payload, '$.data.ticket.number') = ?2", w.workspaceId, theirs)).toBe(others - 1);
     expect(await count("SELECT COUNT(*) AS n FROM messages WHERE workspace_id = ?1 AND body_text LIKE '%was merged into this ticket%' AND body_text LIKE '%[erased]%'", w.workspaceId)).toBe(1);
     expect(await count('SELECT COUNT(*) AS n FROM audit_log WHERE workspace_id = ?1 AND detail = ?2', w.workspaceId, `added ${cousin}`)).toBe(1);
+    expect(await count('SELECT COUNT(*) AS n FROM audit_log WHERE workspace_id = ?1 AND detail = ?2', w.workspaceId, `added ${longer}`)).toBe(1);
   });
 });
 

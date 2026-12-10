@@ -292,10 +292,11 @@ async function applyRules(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: Ticke
     if (contact?.email) {
       // A rule reply is an automatic mail to an address nobody has verified
       // (From: on inbound mail is forgeable), exactly like the
-      // acknowledgement, so it gets the same two guards: never answer
+      // acknowledgement, so it gets the same two guards: a new ticket from
       // automated mail (auto-replies, bounces, lists: that is how mail loops
-      // start), and a cap per address so the desk can't be used to flood a
-      // third party. The rule's other actions still apply; the skip is logged.
+      // start) is not answered, and a cap per address keeps the desk from
+      // being used to flood a third party (it also bounds later idle/update
+      // replies on such tickets, which don't know how the ticket arrived). The rule's other actions still apply; the skip is logged.
       const skipped = opts.automated
         ? 'automated sender'
         : (await rateLimit(deps.env.DB, w.id, `rule-reply-to:${contact.email}`, MAX_ACKS_PER_HOUR, 3600_000))
