@@ -30,6 +30,42 @@ describe('outbound mail', () => {
     expect(html).not.toContain('<b>there');
   });
 
+  // Headers end at the first blank line; folded lines are unfolded.
+  const headerOf = (raw: string, name: string) => {
+    const head = raw.slice(0, raw.indexOf('\r\n\r\n')).replace(/\r\n[ \t]+/g, ' ');
+    return new RegExp(`^${name}: (.*)$`, 'm').exec(head)![1]!;
+  };
+  const decodeWords = (v: string) =>
+    v
+      // Whitespace between two encoded-words is not part of the text (RFC 2047 6.2).
+      .replace(/\?=\s+=\?/g, '?==?')
+      .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => new TextDecoder().decode(Uint8Array.from(atob(b), (ch) => ch.charCodeAt(0))));
+
+  it('encodes a non-ASCII sender name instead of sending raw 8-bit header bytes', () => {
+    const raw = buildMime({ to: 'a@example.com', from: '"Müller & Söhne Kundendienst" <support@example.com>', subject: 'Hi', text: 'x' }, {});
+    const head = raw.slice(0, raw.indexOf('\r\n\r\n'));
+    expect(head).toMatch(/^[\x00-\x7f]*$/);
+    const from = headerOf(raw, 'From');
+    expect(from).toMatch(/ <support@example\.com>$/);
+    expect(decodeWords(from)).toBe('Müller & Söhne Kundendienst <support@example.com>');
+    // ASCII names are left exactly as they were.
+    expect(headerOf(buildMime({ to: 'a@example.com', from: '"Acme" <support@example.com>', subject: 'Hi', text: 'x' }, {}), 'From')).toBe('"Acme" <support@example.com>');
+  });
+
+  it('splits a long non-ASCII subject into short encoded-words on character boundaries', () => {
+    const subject = '[#12] ' + 'Größenänderung für Bestellung 😀 – Rückfrage zur Lieferung nach Österreich. '.repeat(3).trim();
+    const raw = buildMime({ to: 'a@example.com', from: 'Acme <support@example.com>', subject, text: 'x' }, {});
+    const head = raw.slice(0, raw.indexOf('\r\n\r\n'));
+    expect(head).toMatch(/^[\x00-\x7f]*$/);
+    // RFC 2047: a line that carries an encoded-word is at most 76 characters.
+    for (const line of head.split('\r\n').filter((l) => l.includes('=?UTF-8?'))) expect(line.length).toBeLessThanOrEqual(76);
+    const words = head.match(/=\?UTF-8\?B\?[^?]*\?=/g)!;
+    expect(words.length).toBeGreaterThan(1);
+    for (const w of words) expect(w.length).toBeLessThanOrEqual(75);
+    // Each word decodes on its own (no character cut in half), and together they are the subject.
+    expect(decodeWords(headerOf(raw, 'Subject'))).toBe(subject);
+  });
+
   it('renders the footer separately', () => {
     const html = emailHtml('Body\n--\nFooter');
     expect(html.indexOf('Body')).toBeLessThan(html.indexOf('border-top'));

@@ -131,9 +131,47 @@ export function bareAddress(addr: string): string {
 // can inject extra headers.
 const clean = (v: string) => v.replace(/[\r\n]+/g, ' ');
 
-function encodeWord(v: string): string {
-  // RFC 2047 for non-ASCII header values.
-  return /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${b64(v)}?=`;
+/**
+ * RFC 2047 for non-ASCII header values. One encoded-word may be at most 75
+ * characters and must hold whole characters, so longer text becomes several
+ * words on folded lines (a 250-character subject in German or Greek would
+ * otherwise be one over-long word that strict servers and clients reject or
+ * show undecoded).
+ */
+export function encodeWord(v: string): string {
+  if (/^[\x20-\x7e]*$/.test(v)) return v;
+  const utf8 = new TextEncoder();
+  const words: string[] = [];
+  let chunk = '';
+  let bytes = 0;
+  // Iterating a string yields code points, so a surrogate pair is never split.
+  for (const ch of v) {
+    const n = utf8.encode(ch).length;
+    // 39 bytes -> 52 base64 characters; with "=?UTF-8?B?", "?=" and a header
+    // name such as "Subject: " in front, the line stays within 76.
+    if (bytes + n > 39) {
+      words.push(chunk);
+      chunk = '';
+      bytes = 0;
+    }
+    chunk += ch;
+    bytes += n;
+  }
+  if (chunk) words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${b64(w)}?=`).join('\r\n ');
+}
+
+/**
+ * `"Display Name" <addr>` with the display name encoded when it isn't ASCII
+ * (a workspace called "Müller Support" or "Atención al cliente"); raw 8-bit
+ * bytes are not allowed in a header. ASCII addresses pass through unchanged.
+ */
+export function encodeAddress(v: string): string {
+  if (/^[\x20-\x7e]*$/.test(v)) return v;
+  const m = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(v);
+  if (!m) return v;
+  const name = m[1]!.trim();
+  return name ? `${encodeWord(name)} <${m[2]}>` : `<${m[2]}>`;
 }
 
 function b64(s: string): string {
@@ -145,7 +183,7 @@ function b64(s: string): string {
 
 export function buildMime(mail: OutboundMail, headers: Record<string, string>): string {
   const lines = [
-    `From: ${clean(mail.from)}`,
+    `From: ${encodeAddress(clean(mail.from))}`,
     `To: ${clean(mail.to)}`,
     `Subject: ${encodeWord(clean(mail.subject))}`,
     `Date: ${new Date().toUTCString()}`,
