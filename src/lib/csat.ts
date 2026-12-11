@@ -27,6 +27,11 @@ export function csatUrl(origin: string, token: string, rating?: 'good' | 'bad'):
 /** Sends (or re-sends, if still unanswered) the survey for a solved ticket. */
 export async function sendCsatSurvey(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, opts: { now?: boolean } = {}): Promise<boolean> {
   if (!w.csat_enabled) return false;
+  // Nobody to ask (e.g. a chat or phone contact without an address). Checked
+  // before a delayed survey is scheduled too: its placeholder row would
+  // otherwise be counted as "sent" in the reports without ever going out.
+  const contact = await getContact(ws, ticket.contact_id);
+  if (!contact?.email) return false;
   // With a delay, just record when to send; the cron sends it if the ticket is still solved.
   if (!opts.now && (w.csat_delay_hours ?? 0) > 0) {
     const existing = await ws.first<{ id: string; rated_at: number | null }>('SELECT id, rated_at FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', ticket.id);
@@ -49,8 +54,6 @@ export async function sendCsatSurvey(deps: Deps, ws: Scoped, w: WorkspaceRow, ti
     }
     return false;
   }
-  const contact = await getContact(ws, ticket.contact_id);
-  if (!contact?.email) return false;
   const existing = await ws.first<{ id: string; rated_at: number | null }>('SELECT id, rated_at FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', ticket.id);
   if (existing?.rated_at) return false;
   const token = randomToken();

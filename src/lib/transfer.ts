@@ -140,6 +140,8 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
 
   const users = await ws.all<{ id: string; email: string }>('SELECT id, email FROM users WHERE workspace_id = ?1');
   const userByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u.id]));
+  // Collaborators can't own tickets anywhere else in the app; an import must not make them assignees either.
+  const collaborators = new Set((await ws.all<{ user_id: string }>("SELECT user_id FROM memberships WHERE workspace_id = ?1 AND role = 'collaborator'")).map((m) => m.user_id));
   const contactsBefore = (await ws.first<{ n: number }>('SELECT COUNT(*) AS n FROM contacts WHERE workspace_id = ?1'))?.n ?? 0;
 
   // Groups and field definitions by name/key: reuse existing ones, create missing ones.
@@ -193,7 +195,8 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
     const priority = isPriority(t['priority'] as string) ? (t['priority'] as string) : 'normal';
     const channel = ['email', 'web', 'api', 'chatwoot'].includes(t['channel'] as string) ? (t['channel'] as string) : 'api';
     const contact = s(t['requester_email'], 320) ? await upsertContact(ws, { email: s(t['requester_email'], 320) }) : null;
-    const assignee = userByEmail.get(s(t['assignee_email'], 320).toLowerCase()) ?? null;
+    const assigneeUser = userByEmail.get(s(t['assignee_email'], 320).toLowerCase()) ?? null;
+    const assignee = assigneeUser && !collaborators.has(assigneeUser) ? assigneeUser : null;
     const groupId = groupByName.get(s(t['group'], 60)) ?? null;
     const created = ms(t['created_at']) ?? now();
     const number = await nextTicketNumber(ws);

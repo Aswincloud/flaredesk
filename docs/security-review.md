@@ -117,4 +117,41 @@ Not verified, worth a daytime look:
 
 Test count when the fourth pass ended: 305 passing (61 files), typecheck clean.
 
+## Fifth pass (Claude Fable 5.2, nightly review)
+
+Covered what the fourth pass listed as not re-checked (contacts and
+organizations incl. merge/erase/export, rules, KB admin, settings, import) plus
+the code added since: single sign-on, portal sign-in, Chatwoot links. Each fix
+has a regression test in `test/hardening5.test.ts` or `test/dead-ends.test.ts`
+that fails on the previous code.
+
+| # | Area | Finding | Fix |
+|---|------|---------|-----|
+| 26 | Authz | The rule from #5 (only admins delete tickets the team has answered) looked at one ticket's messages, but splitting and merging move messages between tickets. | A ticket that was split or took part in a merge needs an admin to delete. |
+| 27 | Backscatter / mail loop | A rule's *Reply to requester* is automatic mail to an unverified address, yet had none of the acknowledgement's guards from #18. | Same cap per address per hour, never sent in answer to automated mail, and marked `Auto-Submitted: auto-replied`. Skips are logged on the ticket. |
+| 28 | Data retention | Erasing a contact, the retention policy and spam deletion removed tickets but not the copies of them kept in the webhook delivery log (still retried while pending). The erased address also stayed in merge notes and CC log entries on other tickets. | `deleteTickets` deletes the deliveries for those tickets; erase also removes deliveries quoting the address and blanks it in those notes and log entries. |
+| 29 | Session hygiene | Accepting an invite or finishing a password reset left a session the browser already held for another account valid in the database (listed under "Noted, not changed" above). The password invite path could also be raced by a double submit. | Both rotate the session like login does; the invite is claimed atomically before the account is created. |
+| 30 | Link poisoning (cont. of #22) | The failed-2FA alert mail still built its link from the request origin. | Uses `PUBLIC_URL` like every other mail link. |
+
+Re-checked without finding a defect: SSO state/nonce handling, relay replay,
+identity linking and unlinking, the workspace picker, portal sign-in scope,
+Chatwoot token and link scoping, settings routes (admin gates and id scoping),
+account routes, CSAT, notifications, reports, contact import, custom fields,
+side conversations, scheduled messages and snooze.
+
+Noted, not changed:
+
+- **Webhook delivery log has no age limit.** Deleting a ticket now removes its
+  deliveries (#28), but deliveries for tickets that still exist are kept
+  forever. A time-based prune (e.g. finished deliveries older than 30 days)
+  would bound the table; left out because it deletes data the owner may want.
+- **Workspace import**: contacts are not capped or validated like tickets are
+  (admin-only; a large file can run out of query budget part-way).
+- **`/setup` on a fresh install** is first come, first served, and two
+  simultaneous submissions can both succeed. Deploy and set up in one go.
+- **Public help-center search** (`/w/<slug>/kb?q=`) is not rate limited the way
+  suggestions are (#7); it costs about what the unfiltered page does.
+
+Test count when the fifth pass ended: 396 passing (66 files), typecheck clean.
+
 HARDENING EXHAUSTED

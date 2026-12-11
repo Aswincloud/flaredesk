@@ -1192,6 +1192,8 @@ const ACTION_LABEL: Record<string, string> = {
   'ai.triage': 'AI triage',
   'auto.closed': 'closed automatically',
   merge: 'merge',
+  'rule.reply': 'sent an automatic reply',
+  'rule.reply_skipped': 'automatic reply not sent',
   split: 'split',
   link: 'linked',
   unlink: 'removed a link',

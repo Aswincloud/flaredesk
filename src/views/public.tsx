@@ -105,6 +105,41 @@ export function WebFormDone({ w, number, link }: { w: WorkspaceRow; number: numb
   );
 }
 
+/**
+ * A dead end on a customer-facing page (expired link, unknown help desk,
+ * request not found): branded when the workspace is known, in the visitor's
+ * language, and with a way forward whenever there is one.
+ */
+export function PublicNotice({
+  w,
+  lang,
+  title,
+  message,
+  action,
+}: {
+  w?: WorkspaceRow | undefined;
+  lang?: string | undefined;
+  title: string;
+  message: string;
+  action?: { href: string; label: string } | undefined;
+}) {
+  return (
+    <PublicLayout title={title} lang={w?.locale ?? lang} w={w} noindex>
+      <section class="card center">
+        <h1>{title}</h1>
+        <p class="muted">{message}</p>
+        {action ? (
+          <p>
+            <a class="button" href={action.href}>
+              {action.label}
+            </a>
+          </p>
+        ) : null}
+      </section>
+    </PublicLayout>
+  );
+}
+
 export function PortalRequestPage({ w, csrf, sent, error, providers = [] }: { w: WorkspaceRow; csrf: string; sent?: boolean; error?: string; providers?: SsoProvider[] }) {
   const tr = translator(w.locale);
   return (

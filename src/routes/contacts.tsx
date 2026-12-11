@@ -4,7 +4,7 @@ import { auditStmt } from '../lib/audit';
 import { agentActor, depsFrom, isAdmin, type AuthInfo, type HonoEnv } from '../lib/context';
 import type { Scoped } from '../lib/db';
 import { str } from '../lib/http';
-import { normEmail } from '../lib/text';
+import { normEmail, textToHtml } from '../lib/text';
 import { requireAgent } from '../lib/session';
 import { createOrg, normDomain, type OrgRow } from '../lib/orgs';
 import { deleteTickets, ORG_SLA_PERCENTS, type ContactRow, type TicketRow } from '../lib/tickets';
@@ -580,6 +580,40 @@ contacts.post('/contacts/:id/erase', async (c) => {
     contact.id,
   );
   if (strayFiles.length && c.env.FILES) await c.env.FILES.delete(strayFiles.slice(0, 1000).map((f) => f.r2_key));
+  // The address also survives in text we wrote ourselves: the note left on a
+  // ticket their ticket was merged into, and the activity log of tickets they
+  // were copied on. Blank it there (the notes and entries themselves stay).
+  const email = contact.email ?? '';
+  const mentions = email
+    ? await ws.all<{ id: string; body_text: string }>(
+        "SELECT id, body_text FROM messages WHERE workspace_id = ?1 AND author_type = 'system' AND instr(lower(body_text), ?2) > 0 LIMIT 200",
+        email,
+      )
+    : [];
+  // Whole addresses only: erasing ann@x.test must not touch joann@x.test or ann@x.test.uk.
+  const pattern = new RegExp(`(?<![a-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-]|\\.[a-z0-9])`, 'gi');
+  const scrub = (text: string) => text.replace(pattern, '[erased]');
+  const ccLog = email
+    ? await ws.all<{ id: string; detail: string }>("SELECT id, detail FROM audit_log WHERE workspace_id = ?1 AND action = 'cc' AND instr(lower(detail), ?2) > 0 LIMIT 200", email)
+    : [];
+  // Stored webhook payloads that quote the address from another ticket (the
+  // merge note, a message they wrote there) go as a whole: a delivery record
+  // can't be edited without breaking its signature, and must not be retried.
+  const quoted = email
+    ? (await ws.all<{ id: string; payload: string }>('SELECT id, payload FROM webhook_deliveries WHERE workspace_id = ?1 AND instr(lower(payload), ?2) > 0 LIMIT 500', email))
+        // In raw JSON a line break is the two characters \n; don't let that "n" pass for part of an address.
+        .map((d) => ({ id: d.id, text: d.payload.replace(/\\[nrt]/g, ' ') }))
+        .filter((d) => scrub(d.text) !== d.text)
+        .map((d) => d.id)
+    : [];
+  const scrubbed = [
+    ...(quoted.length ? [ws.prepare('DELETE FROM webhook_deliveries WHERE workspace_id = ?1 AND id IN (SELECT value FROM json_each(?2))', JSON.stringify(quoted))] : []),
+    ...mentions
+      .map((m) => ({ id: m.id, text: scrub(m.body_text), was: m.body_text }))
+      .filter((m) => m.text !== m.was)
+      .map((m) => ws.prepare('UPDATE messages SET body_text = ?2, body_html = ?3 WHERE workspace_id = ?1 AND id = ?4', m.text, textToHtml(m.text), m.id)),
+    ...ccLog.map((a) => ws.prepare('UPDATE audit_log SET detail = ?2 WHERE workspace_id = ?1 AND id = ?3', scrub(a.detail), a.id)),
+  ];
   await ws.batch([
     // Reply notifications quote the requester; drop them for tickets they wrote on.
     ws.prepare(
@@ -591,6 +625,7 @@ contacts.post('/contacts/:id/erase', async (c) => {
     ws.prepare("DELETE FROM messages WHERE workspace_id = ?1 AND author_type = 'contact' AND author_id = ?2", contact.id),
     ws.prepare('DELETE FROM portal_tokens WHERE workspace_id = ?1 AND contact_id = ?2', contact.id),
     ws.prepare('DELETE FROM ticket_ccs WHERE workspace_id = ?1 AND email = ?2', contact.email ?? ''),
+    ...scrubbed,
     ws.prepare('DELETE FROM csat_ratings WHERE workspace_id = ?1 AND contact_id = ?2', contact.id),
     ws.prepare('DELETE FROM outbox WHERE workspace_id = ?1 AND to_addr = ?2', contact.email ?? ''),
     ws.prepare('DELETE FROM contacts WHERE workspace_id = ?1 AND id = ?2', contact.id),

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { HonoEnv } from '../lib/context';
+import type { AppContext, HonoEnv } from '../lib/context';
 import { hashPassword, sha256Hex, verifyPassword } from '../lib/crypto';
 import { now, newId, scoped } from '../lib/db';
 import { clientIp, rateLimit } from '../lib/ratelimit';
@@ -217,6 +217,28 @@ export async function findInvite(db: D1Database, token: string): Promise<InviteR
   return inv;
 }
 
+/**
+ * An invite that can't be used (unknown, expired, already accepted, or
+ * revoked). A real page with a next step: invites are opened from an email or
+ * chat message, often days later, by someone who has never seen the app.
+ */
+export function inviteGone(c: AppContext) {
+  return c.html(
+    <Layout title="Invite not valid" csrf={c.get('csrf')}>
+      <section class="card narrow error-page">
+        <h1>This invite link is invalid or has expired</h1>
+        <p class="muted">Invites work once and for 7 days. Ask the person who invited you to send a new one.</p>
+        <p>
+          <a class="button secondary" href="/login">
+            I already have an account
+          </a>
+        </p>
+      </section>
+    </Layout>,
+    404,
+  );
+}
+
 export function InvitePage({ csrf, invite, token, error, providers }: { csrf: string; invite: InviteRow; token: string; error?: string; providers: SsoProvider[] }) {
   return (
     <Layout title="Join workspace" csrf={csrf}>
@@ -245,14 +267,14 @@ export function InvitePage({ csrf, invite, token, error, providers }: { csrf: st
 auth.get('/invite/:token', async (c) => {
   const token = c.req.param('token');
   const invite = await findInvite(c.env.DB, token);
-  if (!invite) return c.text('This invite link is invalid or has expired.', 404);
+  if (!invite) return inviteGone(c);
   return c.html(<InvitePage csrf={c.get('csrf')} invite={invite} token={token} providers={ssoProviders(c.env)} />);
 });
 
 auth.post('/invite/:token', async (c) => {
   const token = c.req.param('token');
   const invite = await findInvite(c.env.DB, token);
-  if (!invite) return c.text('This invite link is invalid or has expired.', 404);
+  if (!invite) return inviteGone(c);
   const b = await c.req.parseBody();
   const name = str(b['name']);
   const password = typeof b['password'] === 'string' ? b['password'] : '';
@@ -267,18 +289,18 @@ auth.post('/invite/:token', async (c) => {
   if (existing) return c.text('An account with this email already exists in the workspace.', 409);
   const userId = newId();
   const t = now();
+  const hash = await hashPassword(password);
+  // Claim the invite first (as the SSO path does), so a double submit or a
+  // second tab can't race the same invite into an error page or a second try.
+  const claim = await ws.run('UPDATE invites SET accepted_at = ?2 WHERE workspace_id = ?1 AND id = ?3 AND accepted_at IS NULL', t, invite.id);
+  if (!claim.meta.changes) return inviteGone(c);
   await ws.batch([
-    ws.prepare(
-      'INSERT INTO users (workspace_id, id, email, name, password_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
-      userId,
-      invite.email,
-      name,
-      await hashPassword(password),
-      t,
-    ),
+    ws.prepare('INSERT INTO users (workspace_id, id, email, name, password_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)', userId, invite.email, name, hash, t),
     ws.prepare('INSERT INTO memberships (workspace_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)', userId, invite.role, t),
-    ws.prepare('UPDATE invites SET accepted_at = ?2 WHERE workspace_id = ?1 AND id = ?3', t, invite.id),
   ]);
+  // Rotate: a session this browser already held (another account) ends here
+  // instead of living on in the database without a cookie.
+  await destroySession(c);
   await createSession(c, invite.workspace_id, userId);
   return c.redirect('/tickets', 303);
 });

@@ -12,6 +12,7 @@ import { sendDue } from './scheduled';
 import { sendDueSurveys } from './csat';
 import { notifyChat, ticketLink } from './chat';
 import { sendDigests } from './digest';
+import { PORTAL_EXPIRED_KEEP_MS } from './portal';
 
 // Runs every 5 minutes (wrangler.jsonc `triggers.crons`). Each step is
 // bounded so one busy workspace can't push the invocation over its limits.
@@ -203,7 +204,9 @@ export async function runCron(deps: Deps, t = now()): Promise<CronReport> {
   // Housekeeping across all workspaces: expired sessions/tokens and stale rate-limit windows.
   await deps.env.DB.batch([
     deps.env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?1').bind(t),
-    deps.env.DB.prepare('DELETE FROM portal_tokens WHERE expires_at < ?1').bind(t),
+    // Expired portal links stay a while longer (they open nothing) so the
+    // "link expired" page can send the customer to the right help desk.
+    deps.env.DB.prepare('DELETE FROM portal_tokens WHERE expires_at < ?1').bind(t - PORTAL_EXPIRED_KEEP_MS),
     deps.env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?1').bind(t - DAY),
     deps.env.DB.prepare('DELETE FROM password_resets WHERE expires_at < ?1').bind(t - DAY),
     deps.env.DB.prepare('DELETE FROM login_challenges WHERE expires_at < ?1').bind(t),

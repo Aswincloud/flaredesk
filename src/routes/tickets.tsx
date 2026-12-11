@@ -235,6 +235,9 @@ tickets.post('/tickets/new', async (c) => {
     actor: agentActor(auth),
     authorType: 'agent',
     acknowledge: false,
+    // Not a web-form submission: a teammate entered the address, and no
+    // on-screen link exists that a stranger could hold.
+    requesterVerified: true,
     fields: { input: fieldInput, defs: fields },
   });
   return c.redirect(`/tickets/${ticket.number}`, 303);
@@ -680,6 +683,18 @@ tickets.post('/tickets/:n{[0-9]+}/spam', async (c) => {
       ticket.id,
     );
     if (answered) return renderTicket(c, ticket, { error: 'This ticket already has replies from the team. Ask an admin to delete it.', status: 403 });
+    // Splitting and merging move messages between tickets (a split-off reply
+    // becomes an "opening message", merged-in replies can become internal
+    // notes), so the check above can't vouch for a ticket that took part in
+    // either. Such history is the team's work too: an admin decides.
+    // The activity log is asked as well as the links: a link disappears when
+    // the ticket on its other end is deleted, the ticket's own log does not.
+    const reshaped =
+      (await ws.first(
+        "SELECT 1 FROM ticket_links WHERE workspace_id = ?1 AND (ticket_id = ?2 OR other_id = ?2) AND kind IN ('merged_into', 'split_from') LIMIT 1",
+        ticket.id,
+      )) ?? (await ws.first("SELECT 1 FROM audit_log WHERE workspace_id = ?1 AND ticket_id = ?2 AND action IN ('merge', 'split') LIMIT 1", ticket.id));
+    if (reshaped) return renderTicket(c, ticket, { error: 'This ticket was split or merged, so it may hold replies from the team. Ask an admin to delete it.', status: 403 });
   }
   const pattern = !email ? null : block === 'domain' ? `@${email.split('@')[1]}` : block === 'address' ? email : null;
   const refusal = pattern ? await blockRefusal(ws, pattern) : null;

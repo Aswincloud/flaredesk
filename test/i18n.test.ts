@@ -85,4 +85,29 @@ describe('i18n', () => {
     await w.browser.post('/settings', { name: 'X', slug: w.slug, auto_close_days: '4', locale: 'klingon' });
     expect(await (await new Browser().get(`/w/${w.slug}/new`)).text()).toContain('<html lang="en">');
   });
+  it('reports form problems on customer pages in the visitor language', async () => {
+    const w = await makeWorkspace();
+    const visitor = new Browser();
+    const fr = { 'Accept-Language': 'fr' };
+    await visitor.get(`/w/${w.slug}/new`);
+    const post = (path: string, fields: Record<string, string>) => {
+      const fd = new FormData();
+      fd.set('_csrf', visitor.csrf);
+      for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+      return visitor.fetch(path, { method: 'POST', body: fd, headers: fr });
+    };
+    const bad = await post(`/w/${w.slug}/new`, { email: 'not-an-address', subject: 's', body: 'b' });
+    expect(bad.status).toBe(400);
+    expect(await bad.text()).toContain(t('fr', 'error.email'));
+    expect(await (await post(`/w/${w.slug}/portal`, { email: 'nope' })).text()).toContain(t('fr', 'error.email'));
+
+    const done = await (await post(`/w/${w.slug}/new`, { email: 'claire@example.com', subject: 'Bonjour', body: 'Une question' })).text();
+    const link = /https:\/\/desk\.test(\/p\/[A-Za-z0-9_-]+)/.exec(done)![1]!;
+    const ticket = (await visitor.fetch(link, { headers: fr })).headers.get('Location')!;
+    const empty = await post(`${ticket}/reply`, { body: '   ' });
+    expect(empty.status).toBe(400);
+    expect(await empty.text()).toContain(t('fr', 'error.reply_empty'));
+    expect((await post(`${ticket}/reply`, { body: 'Merci' })).status).toBe(303);
+    expect(await (await visitor.fetch(`${ticket}?sent=1`, { headers: fr })).text()).toContain(t('fr', 'portal.reply_sent'));
+  });
 });

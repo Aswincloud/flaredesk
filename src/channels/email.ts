@@ -368,6 +368,7 @@ export async function handleInbound(deps: Deps, input: InboundInput): Promise<In
     attachments: files,
     actor: { type: 'contact', name: fromName ?? fromAddr },
     acknowledge: !automated,
+    automated,
     ...(markedImportant(email) ? { priority: 'high' as const } : {}),
     // Mail to a routed address (e.g. billing@) lands in that address's group.
     ...(routeGroup ? { groupId: routeGroup } : {}),
