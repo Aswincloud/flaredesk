@@ -168,12 +168,22 @@ export function encodeWord(v: string): string {
  */
 export function encodeAddress(v: string): string {
   if (/^[\x20-\x7e]*$/.test(v)) return v;
-  const m = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(v);
-  if (!m) return v;
-  const name = m[1]!.trim();
-  if (!name) return `<${m[2]}>`;
+  // Parsed with string ops, not one regex: `\s*"?([^"<]*?)"?\s*<` lets three
+  // quantifiers compete for the same spaces, which backtracks polynomially on
+  // long runs of whitespace (CodeQL js/polynomial-redos).
+  const t = v.trim();
+  const lt = t.indexOf('<');
+  if (lt === -1 || !t.endsWith('>')) return v;
+  const addr = t.slice(lt + 1, -1);
+  if (!addr || addr.includes('<') || addr.includes('>')) return v;
+  let name = t.slice(0, lt).trim();
+  if (name.startsWith('"')) name = name.slice(1);
+  if (name.endsWith('"')) name = name.slice(0, -1);
+  if (name.includes('"')) return v;
+  name = name.trim();
+  if (!name) return `<${addr}>`;
   // An ASCII name keeps its quotes (it may hold a comma); an encoded one needs none.
-  return /^[\x20-\x7e]*$/.test(name) ? `"${name}" <${m[2]}>` : `${encodeWord(name)} <${m[2]}>`;
+  return /^[\x20-\x7e]*$/.test(name) ? `"${name}" <${addr}>` : `${encodeWord(name)} <${addr}>`;
 }
 
 function b64(s: string): string {

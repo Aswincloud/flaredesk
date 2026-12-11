@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMime, emailHtml } from '../src/lib/mailer';
+import { buildMime, emailHtml, encodeAddress } from '../src/lib/mailer';
 
 function decodeParts(raw: string): Record<string, string> {
   const boundary = /boundary="([^"]+)"/.exec(raw)![1]!;
@@ -72,5 +72,43 @@ describe('outbound mail', () => {
     const html = emailHtml('Body\n--\nFooter');
     expect(html.indexOf('Body')).toBeLessThan(html.indexOf('border-top'));
     expect(html).toContain('Footer');
+  });
+});
+
+describe('encodeAddress', () => {
+  it('passes ASCII through unchanged', () => {
+    expect(encodeAddress('Support <help@example.com>')).toBe('Support <help@example.com>');
+    expect(encodeAddress('help@example.com')).toBe('help@example.com');
+  });
+
+  it('encodes a non-ASCII display name, quoted or not', () => {
+    for (const v of ['Müller Support <help@example.com>', '"Müller Support" <help@example.com>', '  "Müller Support"   <help@example.com>  ']) {
+      const out = encodeAddress(v);
+      expect(out).toMatch(/^=\?UTF-8\?B\?[^?]+\?= <help@example\.com>$/);
+      expect(out).not.toMatch(/[^\x20-\x7e\r\n]/);
+    }
+  });
+
+  it('keeps quotes on an ASCII name when the input had non-ASCII elsewhere', () => {
+    expect(encodeAddress('"Acme, Inc" <hé@example.com>')).toBe('"Acme, Inc" <hé@example.com>');
+  });
+
+  it('returns a bare address when the name is empty', () => {
+    expect(encodeAddress('"" <hé@example.com>')).toBe('<hé@example.com>');
+    expect(encodeAddress(' <hé@example.com> ')).toBe('<hé@example.com>');
+  });
+
+  it('leaves malformed input alone', () => {
+    for (const v of ['Müller', 'Müller <a@b', 'Mü"ller <a@b.c>', 'Müller <a<b@c.d>', 'Mü<ller <a@b.c>', 'Müller <>']) {
+      expect(encodeAddress(v)).toBe(v);
+    }
+  });
+
+  it('stays linear on long runs of spaces (no ReDoS)', () => {
+    const evil = 'é' + ' '.repeat(50_000) + '"';
+    const t0 = performance.now();
+    expect(encodeAddress(evil)).toBe(evil);
+    expect(encodeAddress('é' + ' '.repeat(50_000) + '<a@b.c')).toBe('é' + ' '.repeat(50_000) + '<a@b.c');
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 });
