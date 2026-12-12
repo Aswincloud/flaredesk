@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -22,3 +24,51 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # End-to-end smoke: seeds a throwaway install served by `wrangler dev` on the
+  # runner (local D1/R2/Durable Objects under .wrangler/state, no Cloudflare
+  # account or secrets) and runs scripts/smoke.mjs against it. Never touches a
+  # deployed Worker: the URL is always passed explicitly as localhost.
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      SMOKE_PORT: "8787"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Apply D1 migrations (local)
+        run: npx wrangler d1 migrations apply DB --local
+      - name: Seed and smoke-test a local wrangler dev
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/wrangler-dev.log"
+          smoke_home="$RUNNER_TEMP/smoke-home"
+          mkdir -p "$smoke_home"
+          setsid node_modules/.bin/wrangler dev --ip 127.0.0.1 --port "$SMOKE_PORT" --show-interactive-dev-session=false >"$log" 2>&1 &
+          pid=$!
+          cleanup() {
+            status=$?
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            if [ "$status" -ne 0 ]; then echo "--- wrangler dev log ---"; cat "$log"; fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          url="http://127.0.0.1:$SMOKE_PORT"
+          for i in $(seq 1 60); do
+            if curl -fs -o /dev/null --max-time 5 "$url/login"; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then echo "wrangler dev exited early"; exit 1; fi
+            if [ "$i" -eq 60 ]; then echo "wrangler dev not ready after 120s"; exit 1; fi
+            sleep 2
+          done
+          HOME="$smoke_home" node scripts/seed-demo.mjs "$url"
+          HOME="$smoke_home" node scripts/smoke.mjs "$url"
