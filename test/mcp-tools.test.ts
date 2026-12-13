@@ -98,6 +98,83 @@ describe('MCP tools', () => {
     expect(tickets!.n).toBe(1);
   });
 
+  describe('reply parity with the browser', () => {
+    const SIG = 'Dana\nSupport team';
+    const setSignature = (userId: string, workspaceId: string, sig: string) =>
+      env.DB.prepare('UPDATE users SET signature = ?3 WHERE workspace_id = ?1 AND id = ?2').bind(workspaceId, userId, sig).run();
+    const lastMessage = (workspaceId: string, number: number) =>
+      env.DB.prepare(
+        'SELECT m.body_text AS body, m.public AS pub FROM messages m JOIN tickets t ON t.id = m.ticket_id AND t.workspace_id = m.workspace_id WHERE m.workspace_id = ?1 AND t.number = ?2 ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1',
+      )
+        .bind(workspaceId, number)
+        .first<{ body: string; pub: number }>();
+    const assigneeOf = async (key: string, n: number) => (await tool(key, 'get_ticket', { number: n })).structuredContent.assignee_id;
+
+    it('reply_to_requester appends the member signature to the stored message and the mail', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await setSignature(userId, w.workspaceId, SIG);
+      const n = await newTicket(key, 'sig@example.com');
+      const r = await tool(key, 'reply_to_requester', { number: n, body: 'On it.' });
+      expect(r.isError, r.content?.[0]?.text).toBeUndefined();
+      expect((await lastMessage(w.workspaceId, n))!.body).toBe(`On it.\n\n${SIG}`);
+      const mail = await env.DB.prepare('SELECT body_text FROM outbox WHERE workspace_id = ?1 AND to_addr = ?2').bind(w.workspaceId, 'sig@example.com').all<{ body_text: string }>();
+      expect(mail.results.some((m) => m.body_text.includes('Support team'))).toBe(true);
+    });
+
+    it('does not repeat a signature already in the body', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await setSignature(userId, w.workspaceId, SIG);
+      const n = await newTicket(key);
+      await tool(key, 'reply_to_requester', { number: n, body: `Hi\n\n${SIG}` });
+      expect((await lastMessage(w.workspaceId, n))!.body).toBe(`Hi\n\n${SIG}`);
+    });
+
+    it('add_internal_note never gets the signature', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await setSignature(userId, w.workspaceId, SIG);
+      const n = await newTicket(key);
+      await tool(key, 'add_internal_note', { number: n, body: 'private' });
+      expect((await lastMessage(w.workspaceId, n))!.body).toBe('private');
+    });
+
+    it('assign-on-reply assigns an unassigned ticket to the key owner', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await env.DB.prepare('UPDATE workspaces SET assign_on_reply = 1 WHERE id = ?1').bind(w.workspaceId).run();
+      const n = await newTicket(key);
+      expect(await assigneeOf(key, n)).toBeNull();
+      await tool(key, 'reply_to_requester', { number: n, body: 'Mine.' });
+      expect(await assigneeOf(key, n)).toBe(userId);
+    });
+
+    it('assign-on-reply keeps an existing assignee and ignores notes', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await env.DB.prepare('UPDATE workspaces SET assign_on_reply = 1 WHERE id = ?1').bind(w.workspaceId).run();
+      const n = await newTicket(key);
+      await tool(key, 'add_internal_note', { number: n, body: 'note' });
+      expect(await assigneeOf(key, n)).toBeNull();
+      const other = await extraKey(w.workspaceId, userId, 'read_write');
+      await tool(other, 'update_ticket', { number: n, assignee_id: 'me' });
+      expect(await assigneeOf(key, n)).toBe(userId);
+    });
+
+    it('without assign-on-reply the ticket stays unassigned', async () => {
+      const { key } = await mcpSetup();
+      const n = await newTicket(key);
+      await tool(key, 'reply_to_requester', { number: n, body: 'Hello.' });
+      expect(await assigneeOf(key, n)).toBeNull();
+    });
+  });
+
+  it('list_members omits emails for collaborators, as the UI does', async () => {
+    const { w, key } = await mcpSetup('collaborator');
+    const members = (await tool(key, 'list_members')).structuredContent.data;
+    expect(members.length).toBeGreaterThan(0);
+    for (const m of members) expect(m).not.toHaveProperty('email');
+    const owner = await extraKey(w.workspaceId, w.userId, 'read');
+    const full = (await tool(owner, 'list_members')).structuredContent.data;
+    expect(full[0]).toHaveProperty('email');
+  });
+
   it('collaborator can add a note but not reply or update', async () => {
     const { w, key } = await mcpSetup('collaborator');
     const owner = await extraKey(w.workspaceId, w.userId, 'read_write');

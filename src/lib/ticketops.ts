@@ -1,6 +1,6 @@
 import type { Actor } from './audit';
 import type { WorkspaceRow, Deps } from './context';
-import { assignable, listMembers } from './context';
+import { assignable, listMembers, isCollaborator, type Role } from './context';
 import type { Scoped } from './db';
 import { MAX_FILES } from './http';
 import { fieldInputFromApi, fieldsJson, fieldValues, listFields, normalizeValue, saveFieldValues } from './fields';
@@ -49,6 +49,8 @@ export interface OpCtx {
   me: string | null;
   /** Request origin used for article URLs. */
   origin: string;
+  /** Role of the acting member; unset for REST keys, which belong to the workspace. */
+  role?: Role;
 }
 
 const fail = (status: OpError['status'], code: string, message: string): { error: OpError } => ({ error: { status, code, message } });
@@ -288,7 +290,9 @@ export async function updateTicketOp(ctx: OpCtx, number: string, b: Record<strin
 
 export async function listMembersOp(ctx: OpCtx): Promise<unknown[]> {
   const members = await listMembers(ctx.ws);
-  return members.map((m) => ({ id: m.id, name: m.name, email: m.email, role: m.role, away: !!m.away }));
+  // The ticket pickers show collaborators names only, so MCP keeps teammate emails from them too.
+  const hideEmail = ctx.role !== undefined && isCollaborator(ctx.role);
+  return members.map((m) => ({ id: m.id, name: m.name, ...(hideEmail ? {} : { email: m.email }), role: m.role, away: !!m.away }));
 }
 
 export async function listGroupsOp(ctx: OpCtx): Promise<unknown[]> {

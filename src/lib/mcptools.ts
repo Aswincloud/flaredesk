@@ -1,6 +1,6 @@
 import type { Deps } from './context';
 import type { McpCaller, McpPerm } from './mcpauth';
-import { PRIORITIES, STATUSES } from './tickets';
+import { PRIORITIES, STATUSES, updateTicket, withSignature } from './tickets';
 import {
   addMessageOp,
   createTicketOp,
@@ -12,6 +12,7 @@ import {
   listMembersOp,
   listTicketsOp,
   searchContactsOp,
+  ticketByNumber,
   updateTicketOp,
   type OpCtx,
   type OpResult,
@@ -180,7 +181,7 @@ const TOOLS: ToolDef[] = [
   {
     name: 'list_members',
     title: 'List members',
-    description: 'Team members with id, name, email, role and away status. Use an id as assignee_id.',
+    description: 'Team members with id, name, email (not shown to collaborators), role and away status. Use an id as assignee_id.',
     inputSchema: obj({}),
     annotations: READ_ONLY,
     needs: 'read',
@@ -266,7 +267,20 @@ const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     needs: 'write',
     // The body is built here, not passed through: the author is always the key owner, never the requester.
-    run: (ctx, a) => addMessageOp(ctx, String(a['number']), { body: a['body'], public: true }, { attachments: false, allowRequester: false }),
+    // Like the browser reply, it carries the member's signature and may claim an unassigned ticket.
+    run: async (ctx, a) => {
+      const number = String(a['number']);
+      const before = await ticketByNumber(ctx.ws, number);
+      if (!before) return addMessageOp(ctx, number, { body: a['body'], public: true }, { attachments: false, allowRequester: false });
+      const me = await ctx.ws.first<{ signature: string | null }>('SELECT signature FROM users WHERE workspace_id = ?1 AND id = ?2', ctx.me);
+      const body = typeof a['body'] === 'string' ? withSignature(a['body'], me?.signature) : a['body'];
+      const r = await addMessageOp(ctx, number, { body, public: true }, { attachments: false, allowRequester: false });
+      if ('error' in r || before.assignee_id || !ctx.workspace.assign_on_reply || !ctx.me) return r;
+      // Workspace option: whoever answers an unassigned ticket owns it (same as the browser).
+      const after = await ticketByNumber(ctx.ws, number);
+      if (after) await updateTicket(ctx.deps, ctx.ws, ctx.workspace, after, { assigneeId: ctx.me }, ctx.actor);
+      return r;
+    },
   },
   {
     name: 'add_internal_note',
@@ -327,7 +341,7 @@ export async function runTool(caller: McpCaller, deps: Deps, origin: string, nam
   if (!caller.perms.has(tool.needs)) return text(`This key cannot use ${name}.`, true);
   const invalid = validateArgs(tool.inputSchema, args);
   if (invalid) return text(invalid, true);
-  const ctx: OpCtx = { deps, ws: caller.ws, workspace: caller.workspace, actor: caller.actor, me: caller.user.id, origin };
+  const ctx: OpCtx = { deps, ws: caller.ws, workspace: caller.workspace, actor: caller.actor, me: caller.user.id, origin, role: caller.role };
   const r = await tool.run(ctx, args as Record<string, unknown>);
   if ('error' in r) return text(r.error.message, true);
   return { content: [{ type: 'text', text: JSON.stringify(r.data) }], structuredContent: r.data };

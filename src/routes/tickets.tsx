@@ -8,6 +8,7 @@ import { requireAgent } from '../lib/session';
 import { EMAIL_RE, normEmail } from '../lib/text';
 import {
   addMessage,
+  withSignature,
   createTicket,
   deleteTickets,
   getContact,
@@ -408,8 +409,7 @@ tickets.post('/tickets/:n{[0-9]+}/messages', async (c) => {
   let text = body;
   if (!isNote) {
     const me = await ws.first<{ signature: string | null }>('SELECT signature FROM users WHERE workspace_id = ?1 AND id = ?2', auth.user.id);
-    // Skip if the agent already pasted it (e.g. from a macro).
-    if (me?.signature && !text.includes(me.signature)) text = `${text}\n\n${me.signature}`;
+    text = withSignature(text, me?.signature);
   }
   const later = str(b['later']);
   if (later) {
