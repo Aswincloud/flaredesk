@@ -386,6 +386,7 @@ export interface ApiKeyListRow {
   id: string;
   name: string;
   prefix: string;
+  scope: string;
   created_at: number;
   last_used_at: number | null;
   revoked_at: number | null;
@@ -404,7 +405,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
       <section class="card">
         <h2>API keys</h2>
         <p class="muted">
-          Keys give full access to this workspace's tickets through <code>/api/v1</code>. See <code>docs/api.md</code>.
+          Keys reach this workspace's tickets through <code>/api/v1</code>. Read-only keys can only GET; read-and-write keys can change tickets. See <code>docs/api.md</code>.
         </p>
         {p.keys.length ? (
           <table class="list">
@@ -412,6 +413,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
               <tr>
                 <th>Name</th>
                 <th>Key</th>
+                <th>Scope</th>
                 <th class="hide-sm">Last used</th>
                 <th>
                   <span class="sr-only">Actions</span>
@@ -425,6 +427,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
                   <td>
                     <code>fdk_{k.prefix}_…</code>
                   </td>
+                  <td>{k.scope === 'read' ? 'Read only' : 'Read and write'}</td>
                   <td class="hide-sm">{k.last_used_at ? <Time ms={k.last_used_at} /> : <span class="muted">never</span>}</td>
                   <td>
                     {k.revoked_at ? (
@@ -449,6 +452,15 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
           <Csrf token={p.csrf} />
           <label>
             Key name <input name="name" required maxlength={100} placeholder="CRM sync" />
+          </label>
+          <label>
+            Scope
+            <select name="scope">
+              <option value="read" selected>
+                Read only
+              </option>
+              <option value="read_write">Read and write</option>
+            </select>
           </label>
           <div class="stack">
             <span>&nbsp;</span>

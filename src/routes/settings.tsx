@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { createChatwootToken, validChatwootApiToken } from '../channels/chatwoot';
-import { createApiKey } from '../lib/apikeys';
+import { createApiKey, isKeyScope } from '../lib/apikeys';
 import { agentActor, assignable, depsFrom, listMembers, type AppContext, type HonoEnv } from '../lib/context';
 import { auditStmt } from '../lib/audit';
 import { randomToken, sha256Hex } from '../lib/crypto';
@@ -353,17 +353,21 @@ settings.post('/settings/sla', async (c) => {
 async function renderKeys(c: AppContext, extra: { error?: string; notice?: string; newKey?: string } = {}, status = 200) {
   const keys = await c
     .get('ws')
-    .all<ApiKeyListRow>('SELECT id, name, prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE workspace_id = ?1 ORDER BY created_at DESC');
+    .all<ApiKeyListRow>("SELECT id, name, prefix, scope, created_at, last_used_at, revoked_at FROM api_keys WHERE workspace_id = ?1 AND kind = 'workspace' ORDER BY created_at DESC");
   return c.html(<ApiKeysPage {...base(c, extra)} keys={keys} {...(extra.newKey ? { newKey: extra.newKey } : {})} />, status as 200);
 }
 
 settings.get('/settings/api-keys', (c) => renderKeys(c));
 
 settings.post('/settings/api-keys', async (c) => {
-  const name = str((await c.req.parseBody())['name']).slice(0, 100);
+  const body = await c.req.parseBody();
+  const name = str(body['name']).slice(0, 100);
   if (!name) return renderKeys(c, { error: 'Give the key a name.' }, 400);
+  // Least privilege by default.
+  const scope = str(body['scope']) || 'read';
+  if (!isKeyScope(scope)) return renderKeys(c, { error: 'Unknown scope.' }, 400);
   const ws = c.get('ws');
-  const { key } = await createApiKey(ws, name, c.get('auth').user.id);
+  const { key } = await createApiKey(ws, name, c.get('auth').user.id, { scope });
   await auditStmt(ws, null, agentActor(c.get('auth')), 'api_key.create', name).run();
   return renderKeys(c, { newKey: key, notice: 'Key created.' });
 });

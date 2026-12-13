@@ -48,11 +48,13 @@ export function apiError(c: Context, status: number, code: string, message: stri
 api.use('*', async (c, next) => {
   const h = c.req.header('Authorization') ?? '';
   const m = /^Bearer\s+(\S+)$/i.exec(h);
-  const key = m ? await findApiKey(c.env.DB, m[1]!) : null;
+  const key = m ? await findApiKey(c.env.DB, m[1]!, 'workspace') : null;
   if (!key) return apiError(c, 401, 'unauthorized', 'Missing or invalid API key. Send `Authorization: Bearer fdk_…`.');
   if (!(await rateLimit(c.env.DB, key.workspace_id, `api:${key.id}`, 600, 60_000))) {
     return apiError(c, 429, 'rate_limited', 'Too many requests (600/minute per key).');
   }
+  // Read-only keys may only use safe methods.
+  if (key.scope === 'read' && c.req.method !== 'GET' && c.req.method !== 'HEAD') return apiError(c, 403, 'forbidden', 'This API key is read-only.');
   const ws = scoped(c.env.DB, key.workspace_id);
   const workspace = await ws.first<WorkspaceRow>('SELECT * FROM workspaces WHERE workspace_id = ?1');
   if (!workspace) return apiError(c, 401, 'unauthorized', 'Workspace no longer exists.');
