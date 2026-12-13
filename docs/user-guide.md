@@ -190,7 +190,7 @@ organization on a faster SLA (25/50/75% of the standard targets) for VIP custome
 
 **Languages.** Settings → General → *Language for customer pages* switches the
 web form, portal, help center, satisfaction pages and the emails customers get
-to English, German, French or Spanish.
+to English, German, French, Spanish or Italian.
 
 ## Reports
 
