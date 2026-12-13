@@ -140,7 +140,7 @@ describe('MCP transport and auth', () => {
     const { w, key, userId } = await mcpSetup('agent');
     const before = await resolveMcpCaller(env.DB, `Bearer ${key}`);
     if (!('caller' in before)) throw new Error('expected a caller');
-    expect([...before.caller.perms].sort()).toEqual(['note', 'read', 'write']);
+    expect([...before.caller.perms].sort()).toEqual(['directory', 'note', 'read', 'write']);
     expect(before.caller.actor).toEqual({ type: 'agent', id: userId, name: before.caller.user.name, via: 'mcp' });
     expect((await w.browser.post(`/settings/team/${userId}/role`, { role: 'collaborator' })).status).toBe(303);
     const after = await resolveMcpCaller(env.DB, `Bearer ${key}`);
@@ -152,12 +152,14 @@ describe('MCP transport and auth', () => {
 
   it('effectivePerms matrix', () => {
     const sorted = (s: Set<string>) => [...s].sort();
-    expect(sorted(effectivePerms('read', 'agent'))).toEqual(['read']);
-    expect(sorted(effectivePerms('read', 'owner'))).toEqual(['read']);
+    expect(sorted(effectivePerms('read', 'collaborator'))).toEqual(['read']);
+    expect(sorted(effectivePerms('read', 'agent'))).toEqual(['directory', 'read']);
+    expect(sorted(effectivePerms('read', 'admin'))).toEqual(['directory', 'read']);
+    expect(sorted(effectivePerms('read', 'owner'))).toEqual(['directory', 'read']);
     expect(sorted(effectivePerms('read_write', 'collaborator'))).toEqual(['note', 'read']);
-    expect(sorted(effectivePerms('read_write', 'agent'))).toEqual(['note', 'read', 'write']);
-    expect(sorted(effectivePerms('read_write', 'admin'))).toEqual(['note', 'read', 'write']);
-    expect(sorted(effectivePerms('read_write', 'owner'))).toEqual(['note', 'read', 'write']);
+    expect(sorted(effectivePerms('read_write', 'agent'))).toEqual(['directory', 'note', 'read', 'write']);
+    expect(sorted(effectivePerms('read_write', 'admin'))).toEqual(['directory', 'note', 'read', 'write']);
+    expect(sorted(effectivePerms('read_write', 'owner'))).toEqual(['directory', 'note', 'read', 'write']);
   });
 
   it('audit actor name gets " via MCP"', async () => {

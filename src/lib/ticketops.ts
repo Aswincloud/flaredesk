@@ -156,8 +156,12 @@ export async function getTicketOp(ctx: OpCtx, number: string): Promise<OpResult<
   return { data: { ...(await fullTicket(ctx.ws, t)), messages: await withAttachments(ctx.ws, messages, t.id) } };
 }
 
-/** Creates a ticket. `attachments: false` for callers that cannot carry files (MCP). */
-export async function createTicketOp(ctx: OpCtx, b: Record<string, unknown>, opts: { attachments: boolean }): Promise<OpResult<unknown>> {
+/**
+ * Creates a ticket. `attachments: false` for callers that cannot carry files (MCP).
+ * `asAgent` credits the first message to the acting member, as when an agent opens a
+ * ticket in the UI; REST keeps recording it as the requester's.
+ */
+export async function createTicketOp(ctx: OpCtx, b: Record<string, unknown>, opts: { attachments: boolean; asAgent?: boolean }): Promise<OpResult<unknown>> {
   const { ws } = ctx;
   const subject = s(b['subject']);
   const text = s(b['body']);
@@ -193,6 +197,8 @@ export async function createTicketOp(ctx: OpCtx, b: Record<string, unknown>, opt
     assigneeId: assignee || null,
     ...(groupId ? { groupId } : {}),
     actor: ctx.actor,
+    // A teammate typed the address, as in the UI's new-ticket form, so it counts as verified.
+    ...(opts.asAgent ? { authorType: 'agent' as const, requesterVerified: true } : {}),
     acknowledge: b['notify_requester'] === true,
     ...('input' in fi ? { fields: { input: fi.input, defs: fieldDefs } } : {}),
     attachments: typeof files === 'string' ? [] : files,

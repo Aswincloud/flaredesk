@@ -5,7 +5,9 @@ import { scoped } from '../src/lib/db';
 import { mcpRpc, mcpSetup } from './mcp-helpers';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const READ_TOOLS = ['get_article', 'get_contact', 'get_ticket', 'list_articles', 'list_groups', 'list_members', 'search_contacts', 'search_tickets'];
+const TEAM_READ_TOOLS = ['get_ticket', 'list_groups', 'list_members', 'search_tickets'];
+const DIRECTORY_TOOLS = ['get_article', 'get_contact', 'list_articles', 'search_contacts'];
+const READ_TOOLS = [...TEAM_READ_TOOLS, ...DIRECTORY_TOOLS].sort();
 const ALL_TOOLS = [...READ_TOOLS, 'add_internal_note', 'create_ticket', 'reply_to_requester', 'update_ticket'].sort();
 
 /** Calls a tool and returns the JSON-RPC result, failing on transport or protocol errors. */
@@ -44,13 +46,14 @@ async function outboxCount(workspaceId: string, to: string): Promise<number> {
 }
 
 describe('MCP tools', () => {
-  it('tools/list: read key has only read tools; collaborator read_write adds add_internal_note only; agent read_write has all 12', async () => {
+  it('tools/list: read key has only read tools; collaborator gets ticket/team reads + add_internal_note; agent read_write has all 12', async () => {
     const names = async (key: string) => ((await mcpRpc(key, 'tools/list')).json.result.tools as { name: string }[]).map((t) => t.name).sort();
     const agent = await mcpSetup('agent');
     expect(await names(agent.key)).toEqual(ALL_TOOLS);
     expect(await names(await extraKey(agent.w.workspaceId, agent.userId, 'read'))).toEqual(READ_TOOLS);
     const collab = await mcpSetup('collaborator');
-    expect(await names(collab.key)).toEqual([...READ_TOOLS, 'add_internal_note'].sort());
+    expect(await names(collab.key)).toEqual([...TEAM_READ_TOOLS, 'add_internal_note'].sort());
+    expect(await names(await extraKey(collab.w.workspaceId, collab.userId, 'read'))).toEqual([...TEAM_READ_TOOLS].sort());
 
     const tools = (await mcpRpc(agent.key, 'tools/list')).json.result.tools as any[];
     for (const t of tools) {
@@ -116,6 +119,21 @@ describe('MCP tools', () => {
     expect(note.isError).toBeUndefined();
     expect(note.structuredContent).toMatchObject({ public: false, author_type: 'agent', body: 'looked into it' });
     expect(await messageCount(w.workspaceId, n)).toEqual({ all: before.all + 1, contact: before.contact });
+
+    // Contacts and the knowledge base are closed to collaborators in the UI, so here too.
+    const contactId = (await env.DB.prepare('SELECT id FROM contacts WHERE workspace_id = ?1 LIMIT 1').bind(w.workspaceId).first<{ id: string }>())!.id;
+    const cases: [string, Record<string, unknown>][] = [
+      ['search_contacts', { q: 'mia' }],
+      ['get_contact', { id: contactId }],
+      ['list_articles', {}],
+      ['get_article', { id: 'x' }],
+    ];
+    for (const [name, args] of cases) {
+      const r = await tool(key, name, args);
+      expect(r.isError, name).toBe(true);
+      expect(r.content[0].text).toBe(`This key cannot use ${name}.`);
+      expect(r.structuredContent).toBeUndefined();
+    }
   });
 
   it('create_ticket then get_ticket round trip; structuredContent.number matches', async () => {
@@ -135,6 +153,28 @@ describe('MCP tools', () => {
     expect(got.structuredContent.number).toBe(created.structuredContent.number);
     expect(got.structuredContent.messages).toHaveLength(1);
     expect(got.structuredContent.messages[0].body).toBe('Cannot sign in');
+  });
+
+  it('create_ticket credits the first message to the key owner, never the requester', async () => {
+    const { w, key, userId } = await mcpSetup('agent');
+    const name = (await env.DB.prepare('SELECT name FROM users WHERE workspace_id = ?1 AND id = ?2').bind(w.workspaceId, userId).first<{ name: string }>())!.name;
+    const n = await newTicket(key, 'olga@example.com');
+    const got = await tool(key, 'get_ticket', { number: n });
+    expect(got.structuredContent.messages[0]).toMatchObject({ author_type: 'agent', author_name: name });
+    const row = await env.DB.prepare(
+      'SELECT m.author_type, m.author_id, t.requester_verified FROM messages m JOIN tickets t ON t.id = m.ticket_id WHERE m.workspace_id = ?1 AND t.number = ?2',
+    )
+      .bind(w.workspaceId, n)
+      .first<{ author_type: string; author_id: string; requester_verified: number }>();
+    expect(row).toEqual({ author_type: 'agent', author_id: userId, requester_verified: 1 });
+
+    // No write tool can produce a requester message.
+    await tool(key, 'reply_to_requester', { number: n, body: 'reply' });
+    await tool(key, 'add_internal_note', { number: n, body: 'note' });
+    await tool(key, 'update_ticket', { number: n, status: 'pending' });
+    await newTicket(key, 'olga@example.com', 'Second');
+    const contact = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE workspace_id = ?1 AND author_type = 'contact'").bind(w.workspaceId).first<{ n: number }>();
+    expect(contact!.n).toBe(0);
   });
 
   it('reply_to_requester writes a public agent message and queues mail in Outbox', async () => {
@@ -215,6 +255,10 @@ describe('MCP tools', () => {
       ['update_ticket', { number: n, assignee_id: 5 }, 'assignee_id must be a string or null'],
       ['list_articles', { published: 'yes' }, 'published must be a boolean'],
       ['list_members', 'nope', 'arguments must be an object'],
+      // Names that live on Object.prototype are still unknown arguments.
+      ['get_ticket', { number: n, constructor: 'x' }, 'constructor must be one of the declared arguments'],
+      ['get_ticket', { number: n, toString: 'x' }, 'toString must be one of the declared arguments'],
+      ['update_ticket', { number: n, hasOwnProperty: 'x' }, 'hasOwnProperty must be one of the declared arguments'],
     ];
     for (const [name, args, message] of cases) {
       const r = await mcpRpc(key, 'tools/call', { name, arguments: args });
@@ -222,6 +266,12 @@ describe('MCP tools', () => {
       expect(r.json.result?.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
       expect(r.json.result.content[0].text).toContain(message);
     }
+    // `__proto__` only survives as an own key when sent as raw JSON text.
+    const rawBody = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_ticket","arguments":{"number":${n},"__proto__":{"x":1}}}}`;
+    const proto = await mcpRpc(key, 'tools/call', undefined, { rawBody });
+    expect(proto.status).toBe(200);
+    expect(proto.json.result.isError).toBe(true);
+    expect(proto.json.result.content[0].text).toContain('__proto__ must be one of the declared arguments');
     expect(await messageCount(w.workspaceId, n)).toEqual(before);
   });
 

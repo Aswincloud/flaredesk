@@ -104,9 +104,11 @@ function check(schema: JsonSchema, v: unknown, path: string): string | null {
     const obj = v as Record<string, unknown>;
     // Paths of top-level arguments are bare names: that is what the client sent.
     const at = (k: string) => (path === 'arguments' ? k : `${path}.${k}`);
-    for (const k of schema.required ?? []) if (obj[k] === undefined) return `${at(k)} must be provided`;
+    // Own keys only: a plain lookup would find `constructor`, `toString` and the like on
+    // Object.prototype and wave them through as declared arguments.
+    for (const k of schema.required ?? []) if (!Object.hasOwn(obj, k) || obj[k] === undefined) return `${at(k)} must be provided`;
     for (const [k, val] of Object.entries(obj)) {
-      const prop = schema.properties[k];
+      const prop = Object.hasOwn(schema.properties, k) ? schema.properties[k] : undefined;
       if (!prop) {
         if (schema.additionalProperties === false) return `${at(k)} must be one of the declared arguments: ${Object.keys(schema.properties).join(', ')}`;
         continue;
@@ -199,7 +201,7 @@ const TOOLS: ToolDef[] = [
     description: 'Contacts (requesters) whose name or email contains `q`, newest first.',
     inputSchema: obj({ q: { type: 'string', description: 'Part of a name or email, max 100 characters.' }, page: PAGE, per_page: PER_PAGE }),
     annotations: READ_ONLY,
-    needs: 'read',
+    needs: 'directory',
     run: async (ctx, a) => ok(await searchContactsOp(ctx, { q: str(a['q']), page: str(a['page']), per_page: str(a['per_page']) })),
   },
   {
@@ -208,7 +210,7 @@ const TOOLS: ToolDef[] = [
     description: 'One contact with their latest 100 tickets.',
     inputSchema: obj({ id: { type: 'string', description: 'Contact id (see search_contacts).' } }, ['id']),
     annotations: READ_ONLY,
-    needs: 'read',
+    needs: 'directory',
     run: (ctx, a) => getContactOp(ctx, String(a['id'])),
   },
   {
@@ -217,7 +219,7 @@ const TOOLS: ToolDef[] = [
     description: 'Knowledge base articles with their Markdown body and public URL.',
     inputSchema: obj({ published: { type: 'boolean', description: 'Only published (true) or only drafts (false); omit for both.' } }),
     annotations: READ_ONLY,
-    needs: 'read',
+    needs: 'directory',
     run: async (ctx, a) => ok({ data: await listArticlesOp(ctx, str(a['published'])) }),
   },
   {
@@ -226,14 +228,14 @@ const TOOLS: ToolDef[] = [
     description: 'One knowledge base article by id or slug.',
     inputSchema: obj({ id: { type: 'string', description: 'Article id or slug.' } }, ['id']),
     annotations: READ_ONLY,
-    needs: 'read',
+    needs: 'directory',
     run: (ctx, a) => getArticleOp(ctx, String(a['id'])),
   },
   {
     name: 'create_ticket',
     title: 'Create ticket',
     description:
-      'Opens a ticket on behalf of a requester (created if new). The requester is emailed only when notify_requester is true. Attachments are not supported.',
+      'Opens a ticket for a requester (created if new); the first message is yours, not the requester\'s. The requester is emailed only when notify_requester is true. Attachments are not supported.',
     inputSchema: obj(
       {
         subject: { type: 'string' },
@@ -253,7 +255,7 @@ const TOOLS: ToolDef[] = [
     needs: 'write',
     run: (ctx, a) => {
       const { requester_email, requester_name, ...rest } = a;
-      return createTicketOp(ctx, { ...rest, requester: { email: requester_email, name: requester_name } }, { attachments: false });
+      return createTicketOp(ctx, { ...rest, requester: { email: requester_email, name: requester_name } }, { attachments: false, asAgent: true });
     },
   },
   {

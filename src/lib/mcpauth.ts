@@ -8,8 +8,12 @@ import { scoped, type Scoped } from './db';
 // role and membership are read on every request, so a demotion or removal
 // takes effect on the next call without touching the key.
 
-/** What an MCP tool may need: reading, adding internal notes, changing tickets or writing to customers. */
-export type McpPerm = 'read' | 'note' | 'write';
+/**
+ * What an MCP tool may need: reading tickets and the team, reading contacts and
+ * articles (`directory`, which collaborators cannot open in the UI), adding
+ * internal notes, or changing tickets and writing to customers.
+ */
+export type McpPerm = 'read' | 'directory' | 'note' | 'write';
 
 export interface McpCaller {
   key: ApiKeyRow;
@@ -23,11 +27,14 @@ export interface McpCaller {
 
 export const MCP_DISABLED_MESSAGE = 'MCP is disabled for this workspace. An admin can enable it in Settings -> MCP.';
 
-/** Key scope intersected with the owner's role: collaborators may only read and add internal notes, as in the UI. */
+/**
+ * Key scope intersected with the owner's role: collaborators may only read tickets and
+ * add internal notes, as in the UI, where contacts and the knowledge base are closed to them.
+ */
 export function effectivePerms(scope: KeyScope, role: Role): Set<McpPerm> {
-  if (scope === 'read') return new Set<McpPerm>(['read']);
-  if (role === 'collaborator') return new Set<McpPerm>(['read', 'note']);
-  return new Set<McpPerm>(['read', 'note', 'write']);
+  if (role === 'collaborator') return new Set<McpPerm>(scope === 'read' ? ['read'] : ['read', 'note']);
+  if (scope === 'read') return new Set<McpPerm>(['read', 'directory']);
+  return new Set<McpPerm>(['read', 'directory', 'note', 'write']);
 }
 
 /**
