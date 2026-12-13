@@ -24,8 +24,24 @@ describe('account MCP keys', () => {
     expect(page).toContain('Ask an admin to enable MCP in Settings -&gt; MCP.');
     expect(page).not.toContain('action="/account/mcp-keys"');
     expect((await w.browser.post('/account/mcp-keys', { name: 'x' })).status).toBe(403);
-    expect((await w.browser.post('/account/mcp-keys/whatever/revoke')).status).toBe(403);
     expect(await mcpKeys(w.workspaceId, w.userId)).toHaveLength(0);
+  });
+
+  it('still lists and revokes own keys when MCP is disabled afterwards', async () => {
+    const { w, key, userId } = await mcpSetup('owner');
+    const [row] = await mcpKeys(w.workspaceId, userId);
+    await enableMcp(w.workspaceId, 0);
+    const page = await (await w.browser.get('/account')).text();
+    expect(page).toContain('Ask an admin to enable MCP in Settings -&gt; MCP.');
+    expect(page).toContain(`/account/mcp-keys/${row!.id}/revoke`);
+    expect(page).not.toContain('action="/account/mcp-keys"');
+    expect((await w.browser.post('/account/mcp-keys', { name: 'x' })).status).toBe(403);
+    const res = await w.browser.post(`/account/mcp-keys/${row!.id}/revoke`);
+    expect(res.status).toBe(303);
+    expect((await mcpKeys(w.workspaceId, userId))[0]!.revoked_at).not.toBeNull();
+    const audit = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE workspace_id = ?1 AND action = 'mcp_key.revoke'").bind(w.workspaceId).first<{ n: number }>();
+    expect(audit?.n).toBe(1);
+    expect(key).toBeTruthy();
   });
 
   it('creates a read key by default, 90 days, shows it once with the claude mcp add command', async () => {
@@ -80,7 +96,7 @@ describe('account MCP keys', () => {
   it('refuses the 11th active key; bad name/scope/days -> 400', async () => {
     const w = await makeWorkspace();
     await enableMcp(w.workspaceId);
-    for (const fields of <Record<string, string>[]>[{ name: '' }, { name: 'x'.repeat(101) }, { name: 'a', scope: 'admin' }, { name: 'a', days: '7' }, { name: 'a', days: 'abc' }]) {
+    for (const fields of <Record<string, string>[]>[{ name: '' }, { name: '   ' }, { name: 'x'.repeat(101) }, { name: 'a', scope: 'admin' }, { name: 'a', days: '7' }, { name: 'a', days: 'abc' }]) {
       expect((await w.browser.post('/account/mcp-keys', fields)).status).toBe(400);
     }
     expect(await mcpKeys(w.workspaceId, w.userId)).toHaveLength(0);

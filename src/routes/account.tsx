@@ -121,11 +121,10 @@ function McpCard({ csrf, s }: { csrf: string; s: McpState }) {
   return (
     <section class="card narrow" id="mcp">
       <h2>MCP access</h2>
-      {!s.enabled ? (
-        <p class="muted small">Ask an admin to enable MCP in Settings -&gt; MCP.</p>
-      ) : (
+      {!s.enabled ? <p class="muted small">Ask an admin to enable MCP in Settings -&gt; MCP.</p> : null}
+      {s.enabled || s.keys.length ? (
         <div class="stack">
-          <p class="help">Personal keys let an AI assistant (Claude, for example) act as you through MCP. Each key expires; revoke one you no longer use.</p>
+          {s.enabled ? <p class="help">Personal keys let an AI assistant (Claude, for example) act as you through MCP. Each key expires; revoke one you no longer use.</p> : null}
           {s.created ? (
             <div class="stack">
               <p>
@@ -184,6 +183,7 @@ function McpCard({ csrf, s }: { csrf: string; s: McpState }) {
           ) : (
             <p class="muted small">No keys yet.</p>
           )}
+          {s.enabled ? (
           <form method="post" action="/account/mcp-keys" class="stack">
             <Csrf token={csrf} />
             {s.collaborator ? <p class="help">Your role limits MCP to reading tickets and adding internal notes.</p> : null}
@@ -213,8 +213,9 @@ function McpCard({ csrf, s }: { csrf: string; s: McpState }) {
               <button type="submit">Create key</button>
             </div>
           </form>
+          ) : null}
         </div>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -367,7 +368,8 @@ async function renderAccount(c: AppContext, extra: { error?: string; notice?: st
       'SELECT id, provider, email, created_at, last_used_at FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2 ORDER BY created_at',
       auth.user.id,
     ),
-    mcpEnabled ? listMcpKeys(ws, auth.user.id) : Promise.resolve([]),
+    // Listed even when MCP is off, so a member can still revoke a key.
+    listMcpKeys(ws, auth.user.id),
   ]);
   const twofa: TwoFactorState = {
     enabled: !!me?.totp_secret,
@@ -567,7 +569,7 @@ account.post('/account/mcp-keys', async (c) => {
 account.post('/account/mcp-keys/:id/revoke', async (c) => {
   const auth = c.get('auth');
   const ws = c.get('ws');
-  if (auth.workspace.mcp_enabled !== 1) return renderAccount(c, { error: MCP_DISABLED }, 403);
+  // Not gated on mcp_enabled: a possibly leaked key must stay revocable.
   const id = c.req.param('id');
   // Own keys only: another member's id changes nothing.
   const r = await ws.run("UPDATE api_keys SET revoked_at = ?2 WHERE workspace_id = ?1 AND id = ?3 AND user_id = ?4 AND kind = 'mcp' AND revoked_at IS NULL", now(), id, auth.user.id);
