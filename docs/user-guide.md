@@ -110,6 +110,13 @@ turn on **two-factor authentication** (any authenticator app; keep the recovery
 codes somewhere safe), and sign out other devices. On a phone, use your
 browser's *Add to Home Screen* to open flaredesk like an app.
 
+**MCP access.** When an admin has turned MCP on (Settings → MCP), **Account → MCP
+access** lets you create personal keys so an AI assistant such as Claude Code can
+work tickets as you. Pick a name, a scope (*read only* is the default, or *read and
+write*) and an expiry (30, 90 or 365 days); the key is shown once, together with the
+`claude mcp add` command to paste. You can hold up to 10 active keys and revoke any
+of them, even while MCP is off. See [mcp.md](mcp.md).
+
 ## Keyboard shortcuts
 
 `?` shows them all: `j`/`k` move, `o`/`Enter` open, `x` select, `/` search,
@@ -131,7 +138,8 @@ notifications for new tickets (per browser).
 | Ticket fields | Custom text/number/dropdown fields, optionally on the public web form |
 | Tags | Rename, merge or delete tags across all tickets |
 | Email & channels | From and inbound address, more addresses routed to groups (billing@ → Billing), help-button snippet for your website, chat notifications (Slack/Mattermost/Rocket.Chat incoming webhook), Chatwoot integration URL and optional API access token (copies portal replies back to Chatwoot) |
-| API keys / Webhooks | Integrations (see api.md) |
+| API keys / Webhooks | Integrations (see api.md). API keys are *read only* (default) or *read and write* |
+| MCP | Turn the MCP server on or off for the workspace, copy the connect command, see and revoke every member's personal MCP key (see mcp.md) |
 | Outbox | Every email flaredesk sent (or would send, with the `log` driver) |
 | Blocked senders | Addresses/domains whose mail and web-form requests are dropped |
 | Audit log | Every ticket and settings change |

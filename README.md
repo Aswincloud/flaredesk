@@ -67,6 +67,8 @@ The UI uses [Inter](https://rsms.me/inter/) (SIL OFL) and
 - **SLA pause** – pending and on-hold tickets stop the resolution clock;
   out-of-hours auto-reply says when the team is back.
   - **REST API** – `/api/v1` with workspace API keys ([docs/api.md](docs/api.md)).
+  - **MCP** – `/api/mcp` lets Claude Code and AI agents work tickets as a team
+    member, with personal read-only or read-write keys ([docs/mcp.md](docs/mcp.md)).
   - **Chatwoot** – `POST /integrations/chatwoot/<token>` turns a Chatwoot
     conversation into a ticket and keeps it in sync ([docs/chatwoot.md](docs/chatwoot.md)).
 - **Email out** – public replies are emailed to the requester with `[#123]` in the
@@ -353,6 +355,7 @@ npm run typecheck   # tsc --noEmit, strict
 
 - [docs/user-guide.md](docs/user-guide.md) – for agents and admins: every feature in one place
 - [docs/api.md](docs/api.md) – REST API v1 and webhooks
+- [docs/mcp.md](docs/mcp.md) – MCP server for Claude Code and AI agents
 - [docs/openapi.json](docs/openapi.json) – OpenAPI 3.1 description of the API (import into Postman, Insomnia or a client generator)
 - [docs/chatwoot.md](docs/chatwoot.md) – Chatwoot hand-off
 - [docs/self-hosting.md](docs/self-hosting.md) – deployment, email routing, upgrades, backups
