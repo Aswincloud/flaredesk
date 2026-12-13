@@ -1427,7 +1427,7 @@ export function DataPage(p: PageBase & { result?: ImportResult; backups?: Backup
   );
 }
 
-const COMMON_TZ = ['UTC', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'America/Sao_Paulo', 'Asia/Kolkata', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney'];
+const COMMON_TZ = ['UTC', 'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'Europe/Rome', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'America/Sao_Paulo', 'Asia/Kolkata', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney'];
 
 export function BusinessHoursCard({ csrf, schedule }: { csrf: string; schedule: Schedule | null }) {
   const days = schedule?.days ?? { 1: [540, 1020], 2: [540, 1020], 3: [540, 1020], 4: [540, 1020], 5: [540, 1020] };

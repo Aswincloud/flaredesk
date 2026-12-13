@@ -70,6 +70,11 @@ describe('settings', () => {
     expect((await w.browser.post('/settings/sla', { ...fields, fr_low: '-5' })).status).toBe(400);
   });
 
+  it('suggests Europe/Rome as a business hours time zone', async () => {
+    const w = await makeWorkspace();
+    expect(await (await w.browser.get('/settings/sla')).text()).toContain('<option value="Europe/Rome"');
+  });
+
   it('creates and revokes API keys from the UI', async () => {
     const w = await makeWorkspace();
     const html = await (await w.browser.post('/settings/api-keys', { name: 'CI' })).text();
