@@ -88,6 +88,7 @@ describe('accessibility', () => {
       '/settings/fields',
       '/settings/email',
       '/settings/api-keys',
+      '/settings/mcp',
       '/settings/webhooks',
       '/settings/outbox',
       '/settings/blocked',

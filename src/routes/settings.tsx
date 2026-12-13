@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { createChatwootToken, validChatwootApiToken } from '../channels/chatwoot';
-import { createApiKey, isKeyScope } from '../lib/apikeys';
-import { agentActor, assignable, depsFrom, listMembers, type AppContext, type HonoEnv } from '../lib/context';
+import { createApiKey, isKeyScope, listMcpKeys } from '../lib/apikeys';
+import { agentActor, assignable, depsFrom, listMembers, publicOrigin, type AppContext, type HonoEnv } from '../lib/context';
 import { auditStmt } from '../lib/audit';
 import { randomToken, sha256Hex } from '../lib/crypto';
 import { newId, now } from '../lib/db';
@@ -37,6 +37,7 @@ import {
   DataPage,
   RulesPage,
   GroupsPage,
+  McpSettingsPage,
   MacrosPage,
   AuditPage,
   type AuditListRow,
@@ -83,7 +84,8 @@ settings.get('/settings/start', async (c) => {
     count('SELECT COUNT(*) AS n FROM memberships WHERE workspace_id = ?1'),
     count('SELECT COUNT(*) AS n FROM invites WHERE workspace_id = ?1'),
     count('SELECT COUNT(*) AS n FROM tickets WHERE workspace_id = ?1'),
-    count('SELECT COUNT(*) AS n FROM api_keys WHERE workspace_id = ?1'),
+    // Only live REST keys: personal MCP keys and revoked keys do not mean another tool is connected.
+    count("SELECT COUNT(*) AS n FROM api_keys WHERE workspace_id = ?1 AND kind = 'workspace' AND revoked_at IS NULL"),
     sampleCount(ws),
     ws.first<{ enabled: number }>('SELECT totp_secret IS NOT NULL AS enabled FROM users WHERE workspace_id = ?1 AND id = ?2', c.get('auth').user.id),
   ]);
@@ -382,6 +384,37 @@ settings.post('/settings/api-keys/:id/revoke', async (c) => {
     auditStmt(ws, null, agentActor(c.get('auth')), 'api_key.revoke', c.req.param('id')),
   ]);
   return c.redirect('/settings/api-keys?saved=1', 303);
+});
+
+// ------------------------------------------------------------ MCP
+
+async function renderMcp(c: AppContext, extra: { error?: string; notice?: string } = {}, status = 200) {
+  const keys = await listMcpKeys(c.get('ws'));
+  const endpoint = `${publicOrigin(c.env, c.req.url)}/api/mcp`;
+  return c.html(<McpSettingsPage {...base(c, extra)} enabled={c.get('auth').workspace.mcp_enabled === 1} endpoint={endpoint} keys={keys} />, status as 200);
+}
+
+settings.get('/settings/mcp', (c) => renderMcp(c));
+
+settings.post('/settings/mcp', async (c) => {
+  const body = await c.req.parseBody();
+  const enabled = str(body['enabled']);
+  if (enabled !== '1' && enabled !== '0') return renderMcp(c, { error: 'Unknown value.' }, 400);
+  const ws = c.get('ws');
+  await ws.batch([
+    ws.prepare('UPDATE workspaces SET mcp_enabled = ?2 WHERE workspace_id = ?1', Number(enabled)),
+    auditStmt(ws, null, agentActor(c.get('auth')), enabled === '1' ? 'mcp.enable' : 'mcp.disable'),
+  ]);
+  return c.redirect('/settings/mcp?saved=1', 303);
+});
+
+settings.post('/settings/mcp/keys/:id/revoke', async (c) => {
+  const ws = c.get('ws');
+  const id = c.req.param('id');
+  // Scoped to MCP keys: REST keys have their own page and must not be revoked from here.
+  const r = await ws.run("UPDATE api_keys SET revoked_at = ?2 WHERE workspace_id = ?1 AND id = ?3 AND kind = 'mcp' AND revoked_at IS NULL", now(), id);
+  if (r.meta.changes) await auditStmt(ws, null, agentActor(c.get('auth')), 'mcp_key.revoke', id).run();
+  return c.redirect('/settings/mcp?saved=1', 303);
 });
 
 // ------------------------------------------------------------ webhooks
