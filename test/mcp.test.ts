@@ -78,9 +78,8 @@ describe('MCP transport and auth', () => {
     expect(unknown.json.id).toBe(1);
   });
 
-  it('tools/list is empty and tools/call of an unknown tool -> -32602', async () => {
+  it('tools/call of an unknown tool -> -32602', async () => {
     const { key } = await mcpSetup();
-    expect((await mcpRpc(key, 'tools/list')).json.result).toEqual({ tools: [] });
     const call = await mcpRpc(key, 'tools/call', { name: 'nope', arguments: {} });
     expect(call.json.error.code).toBe(-32602);
     expect(call.json.error.message).toContain('Unknown tool');

@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
-import pkg from '../../package.json';
+// Named import so the bundle carries only the version, not the whole package.json.
+import { version as PACKAGE_VERSION } from '../../package.json';
 import type { Env } from '../env';
 import { depsFrom } from '../lib/context';
 import { now } from '../lib/db';
@@ -16,10 +17,17 @@ type C = Context<McpEnv>;
 
 export const mcp = new Hono<McpEnv>();
 
+// Tool results carry customer data: no response may be stored by a browser or proxy.
+mcp.use('*', async (c, next) => {
+  await next();
+  c.res.headers.set('Cache-Control', 'no-store');
+});
+
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-11-25'];
 const LATEST_VERSION = '2025-11-25';
 const MAX_BODY_BYTES = 1_048_576;
 const RATE_LIMIT_PER_MINUTE = 120;
+const LAST_USED_PRECISION_MS = 60_000;
 
 // JSON-RPC 2.0 error codes.
 const PARSE_ERROR = -32700;
@@ -94,10 +102,14 @@ mcp.post('/', async (c) => {
   const isResponse = hasId && typeof msg.method !== 'string' && ('result' in msg || 'error' in msg);
   if (!isResponse && typeof msg.method !== 'string') return rpcError(c, null, INVALID_REQUEST, 'Invalid request: method is required.', 400);
 
-  // Best effort, not worth failing the request over.
-  await caller.ws
-    .run('UPDATE api_keys SET last_used_at = ?2 WHERE workspace_id = ?1 AND id = ?3', now(), caller.key.id)
-    .catch((err) => console.error('mcp last_used_at', err instanceof Error ? err.message : String(err)));
+  // Best effort, not worth failing the request over. Minute precision is
+  // enough for "last used", and skips a D1 write on most calls of a busy key.
+  const t = now();
+  if (caller.key.last_used_at === null || t - caller.key.last_used_at > LAST_USED_PRECISION_MS) {
+    await caller.ws
+      .run('UPDATE api_keys SET last_used_at = ?2 WHERE workspace_id = ?1 AND id = ?3', t, caller.key.id)
+      .catch((err) => console.error('mcp last_used_at', err instanceof Error ? err.message : String(err)));
+  }
 
   if (!hasId || isResponse) return c.body(null, 202);
   const id = msg.id as RpcId;
@@ -110,7 +122,7 @@ mcp.post('/', async (c) => {
         return rpcResult(c, id, {
           protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : LATEST_VERSION,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'flaredesk', version: pkg.version },
+          serverInfo: { name: 'flaredesk', version: PACKAGE_VERSION },
           instructions: instructions(caller),
         });
       }
@@ -120,7 +132,9 @@ mcp.post('/', async (c) => {
         return rpcResult(c, id, { tools: listTools(caller.perms) });
       case 'tools/call': {
         const name = params.name;
-        if (typeof name !== 'string' || !hasTool(caller.perms, name)) return rpcError(c, id, INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 100)}`);
+        // Only names that are no tool at all are a protocol error; a tool this key may
+        // not use is refused by runTool as a tool error, whether it was listed or not.
+        if (typeof name !== 'string' || !hasTool(name)) return rpcError(c, id, INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 100)}`);
         const deps = depsFrom(c);
         return rpcResult(c, id, await runTool(caller, deps, deps.origin, name, params.arguments ?? {}));
       }

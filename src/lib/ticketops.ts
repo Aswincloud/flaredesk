@@ -142,7 +142,8 @@ export async function ticketByNumber(ws: Scoped, n: string): Promise<TicketRow |
 export async function listTicketsOp(ctx: OpCtx, q: Record<string, string | undefined>) {
   const perPage = Math.min(Math.max(parseInt(q['per_page'] ?? '25', 10) || 25, 1), 100);
   const f = normalizeFilter({ ...q, assignee: q['assignee'] === 'me' ? (ctx.me ?? '') : q['assignee'] });
-  const { rows, hasMore } = await listTickets(ctx.ws, f, '', perPage);
+  // `me` also feeds the `is:mine` / `assignee:me` search operators; '' matches nothing for REST keys.
+  const { rows, hasMore } = await listTickets(ctx.ws, f, ctx.me ?? '', perPage);
   const data = await Promise.all(rows.map(async (t) => ticketJson(t, await ticketTags(ctx.ws, t.id))));
   return { data, page: f.page, per_page: perPage, has_more: hasMore };
 }

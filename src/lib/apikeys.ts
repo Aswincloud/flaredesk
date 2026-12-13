@@ -21,6 +21,7 @@ export interface ApiKeyRow {
   kind: KeyKind;
   user_id: string | null;
   expires_at: number | null;
+  last_used_at: number | null;
 }
 
 export async function createApiKey(
@@ -53,7 +54,7 @@ export async function findApiKey(db: D1Database, key: string, kind: KeyKind = 'w
   // Unscoped by necessity: the key identifies the workspace.
   const row = await db
     .prepare(
-      'SELECT id, workspace_id, name, prefix, scope, kind, user_id, expires_at FROM api_keys WHERE key_hash = ?1 AND kind = ?2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)',
+      'SELECT id, workspace_id, name, prefix, scope, kind, user_id, expires_at, last_used_at FROM api_keys WHERE key_hash = ?1 AND kind = ?2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)',
     )
     .bind(await sha256Hex(key), kind, now())
     .first<ApiKeyRow>();
