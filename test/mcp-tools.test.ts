@@ -129,6 +129,30 @@ describe('MCP tools', () => {
       expect((await lastMessage(w.workspaceId, n))!.body).toBe(`Hi\n\n${SIG}`);
     });
 
+    it('rejects empty and whitespace-only replies before signing', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await setSignature(userId, w.workspaceId, SIG);
+      const n = await newTicket(key, 'empty@example.com');
+      const before = await messageCount(w.workspaceId, n);
+      const mailBefore = await outboxCount(w.workspaceId, 'empty@example.com');
+      for (const body of ['', '   ']) {
+        const r = await tool(key, 'reply_to_requester', { number: n, body });
+        expect(r.isError).toBe(true);
+        expect(r.content[0].text).toBe('body is required');
+      }
+      expect(await messageCount(w.workspaceId, n)).toEqual(before);
+      expect(await outboxCount(w.workspaceId, 'empty@example.com')).toBe(mailBefore);
+    });
+
+    it('accepts a body of exactly MAX_BODY characters despite the signature', async () => {
+      const { w, key, userId } = await mcpSetup();
+      await setSignature(userId, w.workspaceId, SIG);
+      const n = await newTicket(key);
+      const r = await tool(key, 'reply_to_requester', { number: n, body: 'a'.repeat(100_000) });
+      expect(r.isError, r.content?.[0]?.text).toBeUndefined();
+      expect((await lastMessage(w.workspaceId, n))!.body).toHaveLength(100_000);
+    });
+
     it('add_internal_note never gets the signature', async () => {
       const { w, key, userId } = await mcpSetup();
       await setSignature(userId, w.workspaceId, SIG);

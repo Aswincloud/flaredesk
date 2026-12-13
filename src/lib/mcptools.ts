@@ -1,6 +1,6 @@
 import type { Deps } from './context';
 import type { McpCaller, McpPerm } from './mcpauth';
-import { PRIORITIES, STATUSES, updateTicket, withSignature } from './tickets';
+import { MAX_BODY, PRIORITIES, STATUSES, updateTicket, withSignature } from './tickets';
 import {
   addMessageOp,
   createTicketOp,
@@ -273,7 +273,10 @@ const TOOLS: ToolDef[] = [
       const before = await ticketByNumber(ctx.ws, number);
       if (!before) return addMessageOp(ctx, number, { body: a['body'], public: true }, { attachments: false, allowRequester: false });
       const me = await ctx.ws.first<{ signature: string | null }>('SELECT signature FROM users WHERE workspace_id = ?1 AND id = ?2', ctx.me);
-      const body = typeof a['body'] === 'string' ? withSignature(a['body'], me?.signature) : a['body'];
+      // Validate the raw body first, like the browser: empty or oversized bodies go unsigned so they fail with the usual message.
+      const raw = typeof a['body'] === 'string' ? a['body'].trim() : '';
+      // The signed text is capped at MAX_BODY (addMessage truncates anyway), so a body at the limit is accepted, not rejected.
+      const body = !raw || raw.length > MAX_BODY ? raw : withSignature(raw, me?.signature).slice(0, MAX_BODY);
       const r = await addMessageOp(ctx, number, { body, public: true }, { attachments: false, allowRequester: false });
       if ('error' in r || before.assignee_id || !ctx.workspace.assign_on_reply || !ctx.me) return r;
       // Workspace option: whoever answers an unassigned ticket owns it (same as the browser).
