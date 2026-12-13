@@ -31,6 +31,7 @@
 | `src/routes/public.tsx` | Web form and magic-link customer portal |
 | `src/routes/csat.tsx` | Satisfaction survey pages |
 | `src/routes/api.ts` | REST API v1 (API keys) |
+| `src/routes/mcp.ts` | MCP endpoint `/api/mcp` (JSON-RPC over Streamable HTTP, stateless); tools in `src/lib/mcptools.ts`, auth and permissions in `src/lib/mcpauth.ts` |
 | `src/channels/*` | Inbound channels: email, Chatwoot |
 | `src/lib/sso.ts` | SSO mode (broker or direct) from env, signed flow cookie, relay / OAuth callback → provider identity |
 | `src/lib/db.ts` | `Scoped` query helper — the tenant isolation boundary |

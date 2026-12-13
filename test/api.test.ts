@@ -227,3 +227,46 @@ describe('Chatwoot integration', () => {
     expect((await post('cw_wrongwrongwrongwrongwrong', { email: 'x@example.com' })).status).toBe(404);
   });
 });
+
+describe('REST API v1: key scopes', () => {
+  it('read key can GET but gets 403 forbidden on POST and PATCH', async () => {
+    const w = await makeWorkspace();
+    const { key } = await createApiKey(scoped(env.DB, w.workspaceId), 'ro', w.userId, { scope: 'read' });
+    expect((await call(key, 'GET', '/api/v1/tickets')).status).toBe(200);
+    const post = await call(key, 'POST', '/api/v1/tickets', { subject: 'x', body: 'y', requester: { email: 'a@example.com' } });
+    expect(post.status).toBe(403);
+    expect(post.json.error.code).toBe('forbidden');
+    expect((await call(key, 'PATCH', '/api/v1/tickets/1', { status: 'open' })).status).toBe(403);
+  });
+
+  it('keys created without options keep full access', async () => {
+    const { key } = await setup();
+    const res = await call(key, 'POST', '/api/v1/tickets', { subject: 'x', body: 'y', requester: { email: 'a@example.com' } });
+    expect(res.status).toBe(201);
+  });
+
+  it('an mcp key is refused by /api/v1', async () => {
+    const w = await makeWorkspace();
+    const { key } = await createApiKey(scoped(env.DB, w.workspaceId), 'mcp', w.userId, { kind: 'mcp', userId: w.userId, expiresAt: Date.now() + 86_400_000 });
+    expect((await call(key, 'GET', '/api/v1/tickets')).status).toBe(401);
+  });
+
+  it('an expired key is refused', async () => {
+    const w = await makeWorkspace();
+    const { key } = await createApiKey(scoped(env.DB, w.workspaceId), 'old', w.userId, { expiresAt: Date.now() - 1 });
+    expect((await call(key, 'GET', '/api/v1/tickets')).status).toBe(401);
+  });
+
+  it('settings form stores the chosen scope, default read', async () => {
+    const w = await makeWorkspace();
+    const scopeOf = async (name: string) =>
+      (await env.DB.prepare('SELECT scope FROM api_keys WHERE workspace_id = ?1 AND name = ?2').bind(w.workspaceId, name).first<{ scope: string }>())?.scope;
+    await w.browser.post('/settings/api-keys', { name: 'k' });
+    expect(await scopeOf('k')).toBe('read');
+    await w.browser.post('/settings/api-keys', { name: 'k2', scope: 'read_write' });
+    expect(await scopeOf('k2')).toBe('read_write');
+    const bad = await w.browser.post('/settings/api-keys', { name: 'k3', scope: 'admin' });
+    expect(bad.status).toBe(400);
+    expect(await scopeOf('k3')).toBeUndefined();
+  });
+});

@@ -584,6 +584,12 @@ export interface AddMessageInput {
   silent?: boolean;
 }
 
+/** Appends a member's signature to a public reply, unless the text already contains it (e.g. pasted by a macro). */
+export function withSignature(text: string, signature: string | null | undefined): string {
+  if (!signature || text.includes(signature)) return text;
+  return `${text}\n\n${signature}`;
+}
+
 export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, input: AddMessageInput): Promise<{ message: MessageRow; ticket: TicketRow }> {
   const t = now();
   const body = truncate(input.body, MAX_BODY);

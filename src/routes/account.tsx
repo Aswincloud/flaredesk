@@ -1,3 +1,4 @@
+import { countActiveMcpKeys, createApiKey, isKeyScope, listMcpKeys, MAX_MCP_KEYS, MCP_KEY_DAYS, type McpKeyRow } from '../lib/apikeys';
 import { DIGEST_HOUR } from '../lib/digest';
 import { Hono } from 'hono';
 import { auditStmt } from '../lib/audit';
@@ -11,7 +12,7 @@ import { createSession, destroySession, requireAgent } from '../lib/session';
 import { EMAIL_RE } from '../lib/text';
 import { fromAddress } from '../lib/tickets';
 import type { WorkspaceRow } from '../lib/context';
-import { Csrf, Flash, Layout } from '../views/layout';
+import { Csrf, Flash, Layout, Time } from '../views/layout';
 import { MIN_PASSWORD } from './auth';
 import { EMAIL_KINDS, wantsEmail } from '../lib/notify';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../lib/totp';
@@ -108,6 +109,117 @@ function TwoFactorCard({ c, s }: { c: AppContext; s: TwoFactorState }) {
   );
 }
 
+interface McpState {
+  enabled: boolean;
+  collaborator: boolean;
+  keys: McpKeyRow[];
+  created?: { key: string; command: string } | undefined;
+}
+
+function McpCard({ csrf, s }: { csrf: string; s: McpState }) {
+  const t = Date.now();
+  return (
+    <section class="card narrow" id="mcp">
+      <h2>MCP access</h2>
+      {!s.enabled ? <p class="muted small">Ask an admin to enable MCP in Settings -&gt; MCP.</p> : null}
+      {s.enabled || s.keys.length ? (
+        <div class="stack">
+          {s.enabled ? <p class="help">Personal keys let an AI assistant (Claude, for example) act as you through MCP. Each key expires; revoke one you no longer use.</p> : null}
+          {s.created ? (
+            <div class="stack">
+              <p>
+                <strong>Copy this key now.</strong> It will not be shown again.
+              </p>
+              <code class="secret">{s.created.key}</code>
+              <p class="small">Add it to Claude Code with:</p>
+              <code class="secret">{s.created.command}</code>
+            </div>
+          ) : null}
+          {s.keys.length ? (
+            <table class="list">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Key</th>
+                  <th>Scope</th>
+                  <th class="hide-sm">Expires</th>
+                  <th class="hide-sm">Last used</th>
+                  <th>
+                    <span class="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.keys.map((k) => {
+                  const expired = !k.revoked_at && k.expires_at !== null && k.expires_at <= t;
+                  return (
+                    <tr>
+                      <td>{k.name}</td>
+                      <td>
+                        <code>fdk_{k.prefix}_…</code>
+                      </td>
+                      <td>{k.scope === 'read' ? 'Read only' : 'Read and write'}</td>
+                      <td class="hide-sm">{k.expires_at ? <Time ms={k.expires_at} /> : null}</td>
+                      <td class="hide-sm">{k.last_used_at ? <Time ms={k.last_used_at} /> : <span class="muted">never</span>}</td>
+                      <td>
+                        {k.revoked_at ? (
+                          <span class="muted">revoked</span>
+                        ) : expired ? (
+                          <span class="muted">expired</span>
+                        ) : (
+                          <form method="post" action={`/account/mcp-keys/${k.id}/revoke`} class="inline" data-confirm="Revoke this key? Assistants using it stop working.">
+                            <Csrf token={csrf} />
+                            <button class="danger" type="submit">
+                              Revoke
+                            </button>
+                          </form>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <p class="muted small">No keys yet.</p>
+          )}
+          {s.enabled ? (
+          <form method="post" action="/account/mcp-keys" class="stack">
+            <Csrf token={csrf} />
+            {s.collaborator ? <p class="help">Your role limits MCP to reading tickets and adding internal notes.</p> : null}
+            <label>
+              Key name <input name="name" required maxlength={100} placeholder="Laptop" />
+            </label>
+            <label>
+              Scope
+              <select name="scope">
+                <option value="read" selected>
+                  Read only
+                </option>
+                <option value="read_write">Read and write</option>
+              </select>
+            </label>
+            <label>
+              Expires after
+              <select name="days">
+                {MCP_KEY_DAYS.map((d) => (
+                  <option value={String(d)} selected={d === 90}>
+                    {d} days
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <button type="submit">Create key</button>
+            </div>
+          </form>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function AccountPage({
   c,
   error,
@@ -118,6 +230,7 @@ function AccountPage({
   emailOff,
   digest,
   sso,
+  mcp,
 }: {
   c: AppContext;
   error?: string | undefined;
@@ -128,6 +241,7 @@ function AccountPage({
   emailOff: string | null;
   digest: boolean;
   sso: { identities: LinkedIdentity[]; hasPassword: boolean; fresh: boolean };
+  mcp: McpState;
 }) {
   const auth = c.get('auth');
   return (
@@ -218,6 +332,7 @@ function AccountPage({
       </section>
       <SsoCard csrf={c.get('csrf')} providers={ssoProviders(c.env)} identities={sso.identities} hasPassword={sso.hasPassword} fresh={sso.fresh} />
       <TwoFactorCard c={c} s={twofa} />
+      <McpCard csrf={c.get('csrf')} s={mcp} />
       <section class="card narrow">
         <h2>Sessions</h2>
         <p class="muted">
@@ -234,10 +349,11 @@ function AccountPage({
   );
 }
 
-async function renderAccount(c: AppContext, extra: { error?: string; notice?: string; codes?: string[] } = {}, status = 200) {
+async function renderAccount(c: AppContext, extra: { error?: string; notice?: string; codes?: string[]; newKey?: string } = {}, status = 200) {
   const auth = c.get('auth');
   const ws = c.get('ws');
-  const [r, me, identities] = await Promise.all([
+  const mcpEnabled = auth.workspace.mcp_enabled === 1;
+  const [r, me, identities, mcpKeys] = await Promise.all([
     ws.first<{ n: number }>('SELECT COUNT(*) AS n FROM sessions WHERE workspace_id = ?1 AND user_id = ?2 AND expires_at > ?3', auth.user.id, now()),
     ws.first<{
       signature: string | null;
@@ -252,6 +368,8 @@ async function renderAccount(c: AppContext, extra: { error?: string; notice?: st
       'SELECT id, provider, email, created_at, last_used_at FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2 ORDER BY created_at',
       auth.user.id,
     ),
+    // Listed even when MCP is off, so a member can still revoke a key.
+    listMcpKeys(ws, auth.user.id),
   ]);
   const twofa: TwoFactorState = {
     enabled: !!me?.totp_secret,
@@ -259,8 +377,14 @@ async function renderAccount(c: AppContext, extra: { error?: string; notice?: st
     pending: !me?.totp_secret && me?.totp_pending ? { secret: me.totp_pending, uri: otpauthUri(me.totp_pending, auth.user.email, `flaredesk (${auth.workspace.name})`) } : undefined,
     codes: extra.codes,
   };
+  const mcp: McpState = {
+    enabled: mcpEnabled,
+    collaborator: auth.role === 'collaborator',
+    keys: mcpKeys,
+    created: extra.newKey ? { key: extra.newKey, command: `claude mcp add --transport http flaredesk ${publicOrigin(c.env, c.req.url)}/api/mcp --header "Authorization: Bearer ${extra.newKey}"` } : undefined,
+  };
   return c.html(
-    <AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} sso={{ identities, hasPassword: hasUsablePassword(me?.password_hash), fresh: await sessionIsFresh(c.env.DB, auth.workspace.id, auth.sessionId) }} />,
+    <AccountPage c={c} error={extra.error} notice={extra.notice} sessions={r?.n ?? 1} signature={me?.signature ?? ''} twofa={twofa} emailOff={me?.email_off ?? null} digest={!!me?.digest} sso={{ identities, hasPassword: hasUsablePassword(me?.password_hash), fresh: await sessionIsFresh(c.env.DB, auth.workspace.id, auth.sessionId) }} mcp={mcp} />,
     status as 200,
   );
 }
@@ -403,6 +527,54 @@ account.post('/account/sessions/revoke', async (c) => {
   const auth = c.get('auth');
   await c.get('ws').run('DELETE FROM sessions WHERE workspace_id = ?1 AND user_id = ?2 AND id != ?3', auth.user.id, auth.sessionId);
   return renderAccount(c, { notice: 'Other devices were signed out.' });
+});
+
+// --- MCP keys --------------------------------------------------------------
+
+const MCP_DISABLED = 'MCP is disabled for this workspace. An admin can enable it in Settings -> MCP.';
+
+account.post('/account/mcp-keys', async (c) => {
+  const auth = c.get('auth');
+  const ws = c.get('ws');
+  if (auth.workspace.mcp_enabled !== 1) return renderAccount(c, { error: MCP_DISABLED }, 403);
+  const b = await c.req.parseBody();
+  const name = str(b['name']);
+  // Least privilege and a mid-length lifetime unless the member picks otherwise.
+  const scope = str(b['scope']) || 'read';
+  const days = Number(str(b['days']) || '90');
+  if (!name || name.length > 100) return renderAccount(c, { error: 'Give the key a name (up to 100 characters).' }, 400);
+  if (!isKeyScope(scope)) return renderAccount(c, { error: 'Unknown scope.' }, 400);
+  if (!(MCP_KEY_DAYS as readonly number[]).includes(days)) return renderAccount(c, { error: 'Pick 30, 90 or 365 days.' }, 400);
+  if ((await countActiveMcpKeys(ws, auth.user.id)) >= MAX_MCP_KEYS) {
+    return renderAccount(c, { error: `You already have ${MAX_MCP_KEYS} active MCP keys. Revoke one first.` }, 400);
+  }
+  const expiresAt = now() + days * 24 * 60 * 60 * 1000;
+  const { key } = await createApiKey(ws, name, auth.user.id, { scope, kind: 'mcp', userId: auth.user.id, expiresAt });
+  await auditStmt(ws, null, agentActor(auth), 'mcp_key.create', name).run();
+  // Heads-up in case someone else made the key from a hijacked session. The
+  // key itself is never mailed, so this is not marked sensitive.
+  await sendMail(c.env, ws, {
+    to: auth.user.email,
+    from: fromAddress(c.env, auth.workspace),
+    subject: 'New MCP key on your flaredesk account',
+    text:
+      `A new MCP key was created on your ${auth.workspace.name} account.\n\n` +
+      `Name: ${name}\nScope: ${scope === 'read' ? 'Read only' : 'Read and write'}\nExpires: ${new Date(expiresAt).toISOString().slice(0, 10)}\n\n` +
+      `If this wasn't you, open Account and revoke the key right away.\n`,
+    headers: { 'Auto-Submitted': 'auto-generated' },
+  });
+  return renderAccount(c, { newKey: key, notice: 'Key created.' });
+});
+
+account.post('/account/mcp-keys/:id/revoke', async (c) => {
+  const auth = c.get('auth');
+  const ws = c.get('ws');
+  // Not gated on mcp_enabled: a possibly leaked key must stay revocable.
+  const id = c.req.param('id');
+  // Own keys only: another member's id changes nothing.
+  const r = await ws.run("UPDATE api_keys SET revoked_at = ?2 WHERE workspace_id = ?1 AND id = ?3 AND user_id = ?4 AND kind = 'mcp' AND revoked_at IS NULL", now(), id, auth.user.id);
+  if (r.meta.changes) await auditStmt(ws, null, agentActor(auth), 'mcp_key.revoke', id).run();
+  return c.redirect('/account?saved=1', 303);
 });
 
 // --- Password reset ------------------------------------------------------

@@ -26,6 +26,7 @@ export interface WorkspaceRow {
   auto_close_days: number;
   ai_triage: number;
   csat_enabled: number;
+  mcp_enabled: number;
   default_group_id: string | null;
   locale: string;
   business_hours: string | null;

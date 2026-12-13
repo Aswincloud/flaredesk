@@ -4,7 +4,7 @@
     "title": "flaredesk REST API",
     "version": "1.0.0",
     "summary": "JSON REST API for a flaredesk workspace (tickets, messages, attachments, team, contacts, help-center articles).",
-    "description": "All requests and responses are JSON (except attachment downloads). Implementation: `src/routes/api.ts`; prose docs: `docs/api.md`.\n\n## Authentication\nCreate an API key in **Settings → API keys** (admins only). Keys look like `fdk_<8-char prefix>_<secret>` and are sent as `Authorization: Bearer fdk_…`. A key belongs to one workspace and can see and change everything in it. Requests made with a key appear in ticket activity as `API: <key name>`.\n\n## Rate limit\n600 requests per minute per key (fixed one-minute window). Over the limit: `429` with code `rate_limited`, no `Retry-After` header.\n\n## Errors\nEvery error has the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`. Codes: `invalid_json` (400), `unauthorized` (401), `not_found` (404), `validation_failed` (422, all problems joined with `; `), `rate_limited` (429), `internal_error` (500).\n\n## Conventions\nTimestamps are ISO 8601 strings in UTC (or `null`). Tickets are addressed by their per-workspace `number`, not by `id`. Tags are normalised: lowercased, only `a-z 0-9 space _ -`, spaces become `-`, max 30 characters, at most 20 per ticket; non-string entries are dropped.\n\n## Webhooks\nConfigure HTTPS endpoints in **Settings → Webhooks** (admins only; up to 20 per workspace, each with a `whsec_…` signing secret). flaredesk POSTs a JSON envelope `{ id, event, created_at, workspace_id, data }` with headers `X-Flaredesk-Event`, `X-Flaredesk-Delivery` (same as `id`), `X-Flaredesk-Timestamp` (Unix seconds) and `X-Flaredesk-Signature`.\n\nEvents:\n- `ticket.created` — a ticket is created (any channel); `data: { ticket, message }`\n- `ticket.updated` — status, priority, assignee, tags or subject changed; `data: { ticket, changes }` where `changes` contains any of `status`, `priority`, `assignee`, `subject`, `tags`\n- `message.created` — a reply, internal note or requester message was added; `data: { ticket, message }`\n- `csat.rated` — a requester rated a solved ticket; `data: { ticket: { id, number }, rating: good|bad, comment }`\n- `ticket.deleted` — tickets permanently deleted; `data: { tickets: [{ id, number }], reason: spam|erasure|retention }`\n- `sla.breached` — a ticket went past its SLA target (once per breach); `data: { ticket: { id, number }, target: first response|resolution|null }`\n- `ping` — test delivery from Settings → Webhooks (**Send test**); `data: { message: \"Test delivery from flaredesk\" }`; never retried\n\nThe webhook `ticket` object has the same shape as the API `Ticket` (without `requester` and `fields`).\n\nSignature: `X-Flaredesk-Signature = \"sha256=\" + hex(HMAC-SHA256(secret, timestamp + \".\" + rawBody))`, where `timestamp` is the `X-Flaredesk-Timestamp` header. Verify against the raw body, compare in constant time, reject old timestamps (e.g. > 5 minutes) and de-duplicate by `X-Flaredesk-Delivery`. Any `2xx` is success; redirects are not followed; 10-second timeout. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h and 12 h (6 attempts total), driven by a 5-minute cron; each attempt carries a fresh timestamp and signature. Delivery order is not guaranteed."
+    "description": "All requests and responses are JSON (except attachment downloads). Implementation: `src/routes/api.ts`; prose docs: `docs/api.md`.\n\n## Authentication\nCreate an API key in **Settings → API keys** (admins only). Keys look like `fdk_<8-char prefix>_<secret>` and are sent as `Authorization: Bearer fdk_…`. A key belongs to one workspace. A `read_write` key can see and change everything in it; a `read` key can only send GET and HEAD requests and gets `403 forbidden` on POST and PATCH. Personal MCP keys (Account -> MCP access) are not accepted here. Requests made with a key appear in ticket activity as `API: <key name>`.\n\n## Rate limit\n600 requests per minute per key (fixed one-minute window). Over the limit: `429` with code `rate_limited`, no `Retry-After` header.\n\n## Errors\nEvery error has the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`. Codes: `invalid_json` (400), `unauthorized` (401), `forbidden` (403), `not_found` (404), `validation_failed` (422, all problems joined with `; `), `rate_limited` (429), `internal_error` (500).\n\n## Conventions\nTimestamps are ISO 8601 strings in UTC (or `null`). Tickets are addressed by their per-workspace `number`, not by `id`. Tags are normalised: lowercased, only `a-z 0-9 space _ -`, spaces become `-`, max 30 characters, at most 20 per ticket; non-string entries are dropped.\n\n## Webhooks\nConfigure HTTPS endpoints in **Settings → Webhooks** (admins only; up to 20 per workspace, each with a `whsec_…` signing secret). flaredesk POSTs a JSON envelope `{ id, event, created_at, workspace_id, data }` with headers `X-Flaredesk-Event`, `X-Flaredesk-Delivery` (same as `id`), `X-Flaredesk-Timestamp` (Unix seconds) and `X-Flaredesk-Signature`.\n\nEvents:\n- `ticket.created` — a ticket is created (any channel); `data: { ticket, message }`\n- `ticket.updated` — status, priority, assignee, tags or subject changed; `data: { ticket, changes }` where `changes` contains any of `status`, `priority`, `assignee`, `subject`, `tags`\n- `message.created` — a reply, internal note or requester message was added; `data: { ticket, message }`\n- `csat.rated` — a requester rated a solved ticket; `data: { ticket: { id, number }, rating: good|bad, comment }`\n- `ticket.deleted` — tickets permanently deleted; `data: { tickets: [{ id, number }], reason: spam|erasure|retention }`\n- `sla.breached` — a ticket went past its SLA target (once per breach); `data: { ticket: { id, number }, target: first response|resolution|null }`\n- `ping` — test delivery from Settings → Webhooks (**Send test**); `data: { message: \"Test delivery from flaredesk\" }`; never retried\n\nThe webhook `ticket` object has the same shape as the API `Ticket` (without `requester` and `fields`).\n\nSignature: `X-Flaredesk-Signature = \"sha256=\" + hex(HMAC-SHA256(secret, timestamp + \".\" + rawBody))`, where `timestamp` is the `X-Flaredesk-Timestamp` header. Verify against the raw body, compare in constant time, reject old timestamps (e.g. > 5 minutes) and de-duplicate by `X-Flaredesk-Delivery`. Any `2xx` is success; redirects are not followed; 10-second timeout. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h and 12 h (6 attempts total), driven by a 5-minute cron; each attempt carries a fresh timestamp and signature. Delivery order is not guaranteed."
   },
   "servers": [
     { "url": "https://your-flaredesk.example.workers.dev/api/v1", "description": "Your flaredesk deployment" }
@@ -133,6 +133,7 @@
           },
           "400": { "$ref": "#/components/responses/InvalidJson" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "422": { "$ref": "#/components/responses/ValidationFailed" },
           "429": { "$ref": "#/components/responses/RateLimited" }
         }
@@ -192,6 +193,7 @@
           },
           "400": { "$ref": "#/components/responses/InvalidJson" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "422": { "$ref": "#/components/responses/ValidationFailed" },
           "429": { "$ref": "#/components/responses/RateLimited" }
@@ -229,6 +231,7 @@
           },
           "400": { "$ref": "#/components/responses/InvalidJson" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "422": { "$ref": "#/components/responses/ValidationFailed" },
           "429": { "$ref": "#/components/responses/RateLimited" }
@@ -697,7 +700,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "fdk_<8-char prefix>_<secret>",
-        "description": "Workspace API key from Settings → API keys, e.g. `Authorization: Bearer fdk_AbCd1234_...`. Only a SHA-256 hash and the prefix are stored; revocation is immediate."
+        "description": "Workspace API key from Settings → API keys, with scope `read` (GET and HEAD only) or `read_write`, e.g. `Authorization: Bearer fdk_AbCd1234_...`. Only a SHA-256 hash and the prefix are stored; revocation is immediate."
       }
     },
     "parameters": {
@@ -756,6 +759,10 @@
         "description": "Missing, malformed, revoked or unknown API key.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "unauthorized", "message": "Missing or invalid API key. Send `Authorization: Bearer fdk_…`." } } } }
       },
+      "Forbidden": {
+        "description": "The key has the `read` scope and the request is not a GET or HEAD.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "forbidden", "message": "This API key is read-only." } } } }
+      },
       "NotFound": {
         "description": "Unknown resource or endpoint.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": { "code": "not_found", "message": "No such ticket." } } } }
@@ -781,7 +788,7 @@
             "type": "object",
             "required": ["code", "message"],
             "properties": {
-              "code": { "type": "string", "enum": ["invalid_json", "unauthorized", "not_found", "validation_failed", "rate_limited", "internal_error"] },
+              "code": { "type": "string", "enum": ["invalid_json", "unauthorized", "forbidden", "not_found", "validation_failed", "rate_limited", "internal_error"] },
               "message": { "type": "string" }
             }
           }
