@@ -110,7 +110,7 @@ export function OnboardingPage(p: PageBase & { s: OnboardingState }) {
             </a>
           </Step>
           <Step done={(s.locale ?? 'en') !== 'en'} title="Speak your customers' language" optional>
-            <p class="muted">The web form, portal, help center and customer emails come in English, German, French or Spanish.</p>
+            <p class="muted">The web form, portal, help center and customer emails come in English, German, French, Spanish or Italian.</p>
             <a class="button secondary" href="/settings">
               Choose language
             </a>

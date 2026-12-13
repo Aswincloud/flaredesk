@@ -62,7 +62,7 @@ export async function triage(deps: Deps, ws: Scoped, ticket: TicketRow, body: st
   return t;
 }
 
-const LANG: Record<string, string> = { en: 'English', de: 'German', fr: 'French', es: 'Spanish' };
+const LANG: Record<string, string> = { en: 'English', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian' };
 
 /**
  * Drafts a reply for the agent from the public thread and up to three
