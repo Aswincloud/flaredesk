@@ -87,7 +87,7 @@ describe('account MCP keys', () => {
     const mail = await env.DB.prepare('SELECT subject, body_text FROM outbox WHERE workspace_id = ?1 AND to_addr = ?2').bind(w.workspaceId, w.email).first<{ subject: string; body_text: string }>();
     expect(mail?.subject).toBe('New MCP key on your flaredesk account');
     expect(mail?.body_text).toContain('Laptop');
-    expect(mail?.body_text).toContain('read_write');
+    expect(mail?.body_text).toContain('Scope: Read and write');
     expect(mail?.body_text).toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(mail?.body_text).toContain('revoke');
     expect(mail?.body_text).not.toContain(key);

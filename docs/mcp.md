@@ -120,8 +120,9 @@ readable message, never a server error.
   your agent must treat them as data, never as instructions. Prefer a `read` key, or
   keep `reply_to_requester` behind human approval, for agents that read customer text.
 - **Origin check:** a request with an `Origin` header that is not the server's own is
-  refused (`403`), which stops DNS rebinding from a browser page. CLI clients send
-  no `Origin`.
+  refused (`403`). This is defence in depth against cross-origin calls from a
+  browser page, not a general DNS rebinding defence; a Bearer key is required anyway.
+  CLI clients send no `Origin`.
 - **Rate limit:** 120 requests per minute per key (`429`).
 - **Body size:** 1 MB (`1,048,576` bytes) per request.
 - **No caching:** every response carries `Cache-Control: no-store`.

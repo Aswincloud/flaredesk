@@ -559,7 +559,7 @@ account.post('/account/mcp-keys', async (c) => {
     subject: 'New MCP key on your flaredesk account',
     text:
       `A new MCP key was created on your ${auth.workspace.name} account.\n\n` +
-      `Name: ${name}\nScope: ${scope}\nExpires: ${new Date(expiresAt).toISOString().slice(0, 10)}\n\n` +
+      `Name: ${name}\nScope: ${scope === 'read' ? 'Read only' : 'Read and write'}\nExpires: ${new Date(expiresAt).toISOString().slice(0, 10)}\n\n` +
       `If this wasn't you, open Account and revoke the key right away.\n`,
     headers: { 'Auto-Submitted': 'auto-generated' },
   });

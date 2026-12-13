@@ -67,8 +67,9 @@ mcp.on(['GET', 'DELETE'], '/', (c) => {
 });
 
 mcp.post('/', async (c) => {
-  // The app's CSRF check skips /api/*, so DNS rebinding is stopped here: a
-  // browser page on another origin must not reach a server it can resolve.
+  // The app's CSRF check skips /api/*. Defence in depth: refuse browser
+  // cross-origin calls (an Origin that is not our own). This is not a general
+  // DNS rebinding defence, and a Bearer key is required regardless.
   const origin = c.req.header('Origin');
   if (origin && origin !== new URL(c.req.url).origin) return c.json({ error: 'forbidden_origin' }, 403);
   const version = c.req.header('MCP-Protocol-Version');

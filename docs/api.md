@@ -26,7 +26,7 @@ curl -H "Authorization: Bearer $FD_KEY" "$FD/tickets"
 A key belongs to one workspace and has a scope, chosen when you create it:
 
 - `read_write` can see and change everything in the workspace.
-- `read` can only send `GET` requests; `POST` and `PATCH` get `403 forbidden`.
+- `read` can only send `GET` and `HEAD` requests; `POST` and `PATCH` get `403 forbidden`.
 
 Keys created before scopes existed keep `read_write`. New keys default to `read` in
 the Settings form, so pick `read and write` for integrations that create tickets or

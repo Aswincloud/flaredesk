@@ -411,7 +411,7 @@ export function McpSettingsPage(p: PageBase & { enabled: boolean; endpoint: stri
           Endpoint: <code>{p.endpoint}</code>
         </p>
         <p class="muted">
-          Each member creates their own key in <a href="/account">Account</a>. Then add the server to Claude Code:
+          Each member creates their own key in <a href="/account#mcp">Account</a>. Then add the server to Claude Code:
         </p>
         <pre>
           <code>{`claude mcp add --transport http flaredesk ${p.endpoint} --header "Authorization: Bearer <your key>"`}</code>
