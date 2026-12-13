@@ -295,6 +295,9 @@ settings.post('/settings/team/:id/remove', async (c) => {
     ws.prepare('DELETE FROM password_resets WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     // Linked Google / Microsoft accounts are a way in too.
     ws.prepare('DELETE FROM user_identities WHERE workspace_id = ?1 AND user_id = ?2', m.id),
+    // Personal MCP keys too. Revoked rather than deleted, so a re-invite with
+    // the same email (a new user row) can never bring an old key back.
+    ws.prepare("UPDATE api_keys SET revoked_at = ?2 WHERE workspace_id = ?1 AND user_id = ?3 AND kind = 'mcp' AND revoked_at IS NULL", now(), m.id),
     ws.prepare('DELETE FROM memberships WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     ws.prepare('DELETE FROM group_members WHERE workspace_id = ?1 AND user_id = ?2', m.id),
     ws.prepare('DELETE FROM notifications WHERE workspace_id = ?1 AND user_id = ?2', m.id),
