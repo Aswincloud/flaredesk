@@ -20,6 +20,7 @@ import { backgroundDeps, emailHandler } from './channels/email';
 import { runCron } from './lib/cron';
 import { publicRoutes } from './routes/public';
 import { api } from './routes/api';
+import { mcp } from './routes/mcp';
 import { settings } from './routes/settings';
 import { chatwoot } from './channels/chatwoot';
 
@@ -98,6 +99,7 @@ app.route('/', notifications);
 app.route('/', home);
 app.route('/', publicRoutes);
 app.route('/', csat);
+app.route('/api/mcp', mcp);
 app.route('/api/v1', api);
 app.route('/', chatwoot);
 

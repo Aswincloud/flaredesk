@@ -4,6 +4,8 @@ export interface Actor {
   type: 'agent' | 'contact' | 'system' | 'api';
   id?: string | null;
   name?: string | null;
+  /** Set when a member acts through their personal MCP key, so the audit log tells it apart from the UI. */
+  via?: 'mcp';
 }
 
 export const SYSTEM: Actor = { type: 'system', name: 'flaredesk' };
@@ -16,7 +18,7 @@ export function auditStmt(ws: Scoped, ticketId: string | null, actor: Actor, act
     ticketId,
     actor.type,
     actor.id ?? null,
-    actor.name ?? null,
+    actor.name && actor.via === 'mcp' ? `${actor.name} via MCP` : (actor.name ?? null),
     action,
     detail ?? null,
     now(),

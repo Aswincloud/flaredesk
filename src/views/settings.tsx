@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx';
 import type { AuthInfo, Member } from '../lib/context';
 import { PRIORITIES, STATUSES } from '../lib/tickets';
 import { DEFAULT_MACRO_BODY, MAX_MACRO_BODY, PLACEHOLDERS, type MacroRow } from '../lib/macros';
+import type { McpKeyRow } from '../lib/apikeys';
 import { WEBHOOK_EVENTS } from '../lib/webhooks';
 import type { GroupRow, GroupWithMembers } from '../lib/groups';
 import { MAX_IMPORT_TICKETS, type ImportResult } from '../lib/transfer';
@@ -16,7 +17,7 @@ import { minutesToHhmm, WEEKDAYS, type Schedule } from '../lib/hours';
 import { ACTION_TYPES, CONDITION_FIELDS, MAX_IDLE_HOURS, MAX_ROWS, type Action, type Condition, type ConditionField, type ParsedRule } from '../lib/rules';
 import { Csrf, Flash, Layout, Time } from './layout';
 
-export type Section = 'start' | 'general' | 'team' | 'sla' | 'api' | 'webhooks' | 'email' | 'outbox' | 'audit' | 'macros' | 'groups' | 'rules' | 'data' | 'fields' | 'blocked' | 'tags';
+export type Section = 'start' | 'general' | 'team' | 'sla' | 'api' | 'mcp' | 'webhooks' | 'email' | 'outbox' | 'audit' | 'macros' | 'groups' | 'rules' | 'data' | 'fields' | 'blocked' | 'tags';
 
 const SECTIONS: [string, [Section, string, string][]][] = [
   [
@@ -43,6 +44,7 @@ const SECTIONS: [string, [Section, string, string][]][] = [
     [
       ['email', 'Email & channels', '/settings/email'],
       ['api', 'API keys', '/settings/api-keys'],
+      ['mcp', 'MCP', '/settings/mcp'],
       ['webhooks', 'Webhooks', '/settings/webhooks'],
     ],
   ],
@@ -382,10 +384,109 @@ export function SlaPage(p: PageBase & { policies: Record<string, { fr: number; r
   );
 }
 
+export function McpSettingsPage(p: PageBase & { enabled: boolean; endpoint: string; keys: McpKeyRow[] }) {
+  const t = Date.now();
+  const state = (k: McpKeyRow) => (k.revoked_at ? 'revoked' : k.expires_at !== null && k.expires_at <= t ? 'expired' : '');
+  return (
+    <SettingsLayout {...p} section="mcp" title="MCP">
+      <section class="card">
+        <h2>Status</h2>
+        <p class="muted">
+          MCP lets AI tools such as Claude read and work on tickets as a member of this workspace. It is off until you turn it on. Turning it off blocks every key at once; the keys are kept and work again when you turn it back on.
+        </p>
+        <form method="post" action="/settings/mcp" class="row">
+          <Csrf token={p.csrf} />
+          <input type="hidden" name="enabled" value={p.enabled ? '0' : '1'} />
+          <p>
+            MCP is <strong>{p.enabled ? 'enabled' : 'disabled'}</strong>.
+          </p>
+          <button type="submit" class={p.enabled ? 'danger' : ''}>
+            {p.enabled ? 'Disable MCP' : 'Enable MCP'}
+          </button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Connect</h2>
+        <p>
+          Endpoint: <code>{p.endpoint}</code>
+        </p>
+        <p class="muted">
+          Each member creates their own key in <a href="/account#mcp">Account</a>. Then add the server to Claude Code:
+        </p>
+        <pre>
+          <code>{`claude mcp add --transport http flaredesk ${p.endpoint} --header "Authorization: Bearer <your key>"`}</code>
+        </pre>
+        <ul class="muted">
+          <li>Give read keys to people who only want to query tickets; use read and write keys only when the AI should change things.</li>
+          <li>Create one member account per AI agent, so its work shows under its own name in the audit log.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h2>Keys</h2>
+        {p.keys.length ? (
+          <table class="list">
+            <thead>
+              <tr>
+                <th>Owner</th>
+                <th>Name</th>
+                <th>Key</th>
+                <th>Scope</th>
+                <th class="hide-sm">Expires</th>
+                <th class="hide-sm">Last used</th>
+                <th>
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {p.keys.map((k) => (
+                <tr>
+                  <td>{k.user_name}</td>
+                  <td>{k.name}</td>
+                  <td>
+                    <code>fdk_{k.prefix}_…</code>
+                  </td>
+                  <td>{k.scope === 'read' ? 'Read only' : 'Read and write'}</td>
+                  <td class="hide-sm">{k.expires_at ? <Time ms={k.expires_at} /> : <span class="muted">never</span>}</td>
+                  <td class="hide-sm">{k.last_used_at ? <Time ms={k.last_used_at} /> : <span class="muted">never</span>}</td>
+                  <td>
+                    {state(k) ? (
+                      <span class="muted">{state(k)}</span>
+                    ) : (
+                      <form method="post" action={`/settings/mcp/keys/${k.id}/revoke`} class="inline" data-confirm="Revoke this key? Tools using it stop working right away.">
+                        <Csrf token={p.csrf} />
+                        <button class="danger" type="submit">
+                          Revoke
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p class="muted">No MCP keys yet.</p>
+        )}
+      </section>
+      <section class="card">
+        <h2>Security notes</h2>
+        <ul class="muted">
+          <li>Ticket text comes from customers and is untrusted. A message can try to instruct the AI reading it, so prefer read keys and review what a read and write key does.</li>
+          <li>A key acts with the role of its owner: an agent key can do what that agent can, a collaborator key only reads tickets and writes internal notes.</li>
+          <li>Removing a member revokes their keys.</li>
+          <li>Disabling MCP blocks every key at once.</li>
+        </ul>
+      </section>
+    </SettingsLayout>
+  );
+}
+
 export interface ApiKeyListRow {
   id: string;
   name: string;
   prefix: string;
+  scope: string;
   created_at: number;
   last_used_at: number | null;
   revoked_at: number | null;
@@ -404,7 +505,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
       <section class="card">
         <h2>API keys</h2>
         <p class="muted">
-          Keys give full access to this workspace's tickets through <code>/api/v1</code>. See <code>docs/api.md</code>.
+          Keys reach this workspace's tickets through <code>/api/v1</code>. Read-only keys can only GET; read-and-write keys can change tickets. See <code>docs/api.md</code>.
         </p>
         {p.keys.length ? (
           <table class="list">
@@ -412,6 +513,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
               <tr>
                 <th>Name</th>
                 <th>Key</th>
+                <th>Scope</th>
                 <th class="hide-sm">Last used</th>
                 <th>
                   <span class="sr-only">Actions</span>
@@ -425,6 +527,7 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
                   <td>
                     <code>fdk_{k.prefix}_…</code>
                   </td>
+                  <td>{k.scope === 'read' ? 'Read only' : 'Read and write'}</td>
                   <td class="hide-sm">{k.last_used_at ? <Time ms={k.last_used_at} /> : <span class="muted">never</span>}</td>
                   <td>
                     {k.revoked_at ? (
@@ -449,6 +552,15 @@ export function ApiKeysPage(p: PageBase & { keys: ApiKeyListRow[]; newKey?: stri
           <Csrf token={p.csrf} />
           <label>
             Key name <input name="name" required maxlength={100} placeholder="CRM sync" />
+          </label>
+          <label>
+            Scope
+            <select name="scope">
+              <option value="read" selected>
+                Read only
+              </option>
+              <option value="read_write">Read and write</option>
+            </select>
           </label>
           <div class="stack">
             <span>&nbsp;</span>

@@ -23,7 +23,17 @@ export FD_KEY=fdk_AbCd1234_...
 curl -H "Authorization: Bearer $FD_KEY" "$FD/tickets"
 ```
 
-A key belongs to one workspace and can see and change everything in it. Revoking a
+A key belongs to one workspace and has a scope, chosen when you create it:
+
+- `read_write` can see and change everything in the workspace.
+- `read` can only send `GET` and `HEAD` requests; `POST` and `PATCH` get `403 forbidden`.
+
+Keys created before scopes existed keep `read_write`. New keys default to `read` in
+the Settings form, so pick `read and write` for integrations that create tickets or
+reply. Personal MCP keys (Account → MCP access, see [mcp.md](mcp.md)) are not
+accepted here, and workspace keys are not accepted by `/api/mcp`.
+
+Revoking a
 key (Settings → API keys) takes effect immediately. Requests made with a key appear in
 the ticket activity as `API: <key name>`.
 
@@ -45,6 +55,7 @@ Every error has the same shape:
 | --- | --- | --- |
 | 400 | `invalid_json` | Body is not a JSON object |
 | 401 | `unauthorized` | Missing, malformed, revoked or unknown key |
+| 403 | `forbidden` | Read-only key used for POST/PATCH |
 | 404 | `not_found` | Unknown ticket number or endpoint |
 | 422 | `validation_failed` | Field validation; all problems joined with `; ` |
 | 429 | `rate_limited` | More than 600 requests/minute for this key |
