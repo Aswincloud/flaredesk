@@ -165,6 +165,11 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
     return withLink({ action: 'appended', ticket: r.ticket });
   }
   if (linkOnly) return { action: 'ignored' };
+  // "append_only": true (either payload shape) - a caller mirroring a
+  // conversation that it believes is ticketed. Its idea of that can be stale
+  // (a label left on a conversation from long ago), and a stray "Hi" must
+  // not open a new ticket.
+  if (payload['append_only'] === true) return { action: 'ignored' };
   // Agents' replies and notes on a conversation we never saw: nothing to attach to.
   if (n.direction !== 'incoming') return { action: 'ignored' };
   if (!n.email && !n.phone && !n.name) return { action: 'ignored' };

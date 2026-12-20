@@ -327,4 +327,19 @@ describe('portal replies copied back to Chatwoot', () => {
     await post(token, { conversation_id: 65, account_id: 2, body: 'still broken', note: 'second note' });
     expect((await rows('SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = ?2', t.id, 'second note')).length).toBe(0);
   });
+
+  it('append_only never creates a ticket, but still appends to an open one', async () => {
+    const { ws, token } = await setup();
+    const evt = (content: string) => ({ event: 'message_created', message_type: 'incoming', content, append_only: true,
+      conversation: { id: 77, meta: { sender: { name: 'Pat' } } }, sender: { name: 'Pat', type: 'contact' }, account: { id: 2 } });
+    expect((await post(token, evt('Hi'))).json).toEqual({ action: 'ignored' });
+    expect((await post(token, { name: 'Pat', body: 'Hi', conversation_id: 77, account_id: 2, append_only: true })).json).toEqual({ action: 'ignored' });
+    expect((await rows('SELECT 1 FROM tickets WHERE external_ref = ?1', 'chatwoot:2:77')).length).toBe(0);
+    const created = await post(token, { name: 'Pat', subject: 'Broken', body: 'It broke', conversation_id: 77, account_id: 2 });
+    expect(created.json.action).toBe('created');
+    const appended = await post(token, evt('More details'));
+    expect(appended.json).toMatchObject({ action: 'appended', ticket: created.json.ticket });
+    const t = (await ticketByNumber(ws, created.json.ticket))!;
+    expect((await rows('SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = ?2', t.id, 'More details')).length).toBe(1);
+  });
 });
