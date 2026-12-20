@@ -129,7 +129,7 @@ The UI uses [Inter](https://rsms.me/inter/) (SIL OFL) and
   password reset by email, change password, sign out other devices, away status,
   audit log viewer, getting-started checklist with sample data.
 - **Languages** – the web form, portal, help center, surveys and customer emails come
-  in English, German, French and Spanish (the visitor's browser language when
+  in English, German, French, Spanish and Italian (the visitor's browser language when
   available, else the workspace's); strings live in `src/lib/i18n.ts`.
 
 ## Quick start (local development)
