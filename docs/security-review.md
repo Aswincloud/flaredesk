@@ -170,4 +170,4 @@ authorization gaps (none found). Regression tests are in
 | 34 | Data minimisation | The per-contact export listed file names of attachments on internal notes (including messages a merge had turned into notes). | Only attachments of public messages, as in the portal. |
 | 35 | Caching / indexing | Survey, invite and password-reset pages are opened by a secret link but lacked the `no-store` / `noindex` treatment of portal pages (#16). | Same headers as the portal. |
 
-Test count when the sixth pass ended: 421 passing (67 files), typecheck clean.
+Test count when the sixth pass ended: 422 passing (67 files), typecheck clean.
