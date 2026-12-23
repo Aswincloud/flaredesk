@@ -247,8 +247,8 @@ curl -X POST "$FD/tickets/42/messages" \
   -d '{ "body": "Thanks! Any tracking number?", "author": "requester" }'
 ```
 
-Returns `201` with `{ "data": <message> }`. Fires `message.created`. Attachments are
-not supported through the API in v0.1.
+Returns `201` with `{ "data": <message> }`. Fires `message.created`. To add files,
+see [Attachments](#attachments).
 
 ### Update a ticket
 
@@ -363,13 +363,13 @@ listed on the same page.
 | Event | When | `data` |
 | --- | --- | --- |
 | `ticket.created` | A ticket is created (any channel) | `{ "ticket": <ticket>, "message": <message> }` |
-| `ticket.updated` | Status, priority, assignee, tags or subject changed by an agent or the API | `{ "ticket": <ticket>, "changes": ["status", "tags"] }` |
+| `ticket.updated` | Status, priority, assignee, group, tags or subject changed by an agent or the API | `{ "ticket": <ticket>, "changes": ["status", "tags"] }` |
 | `message.created` | A reply, note or requester message was added | `{ "ticket": <ticket>, "message": <message> }` |
 | `csat.rated` | A requester rated a solved ticket | `{ "ticket": { "id", "number" }, "rating": "good" \| "bad", "comment": string \| null }` |
 | `sla.breached` | A ticket went past its SLA target (once per breach) | `{ "ticket": { "id", "number" }, "target": "first response" \| "resolution" \| null }` |
 | `ticket.deleted` | Tickets were permanently deleted (spam, GDPR erasure or retention) | `{ "tickets": [{ "id", "number" }], "reason": "spam" \| "erasure" \| "retention" }` |
 
-`changes` contains any of `status`, `priority`, `assignee`, `subject`, `tags`.
+`changes` contains any of `status`, `priority`, `assignee`, `group`, `subject`, `tags`.
 `<ticket>` has the same shape as in the API but without `requester`. Note that
 `message.created` also covers internal notes (`message.public: false`).
 

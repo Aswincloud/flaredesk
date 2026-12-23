@@ -155,3 +155,19 @@ Noted, not changed:
 Test count when the fifth pass ended: 396 passing (66 files), typecheck clean.
 
 HARDENING EXHAUSTED
+
+## Sixth pass (Claude Fable 5.2, nightly review 2026-12-23)
+
+Looked for input that makes the Worker fail or burn CPU rather than for new
+authorization gaps (none found). Regression tests are in
+`test/nightly-2026-12-23.test.ts`; 17 of the 18 fail on the previous code.
+
+| # | Area | Finding | Fix |
+|---|------|---------|-----|
+| 31 | Resource exhaustion | Email addresses had no length limit before they were validated, stored or used as rate-limiter keys, and the per-account login/reset buckets were written even when the per-IP bucket was already spent. | `EMAIL_RE` refuses anything over 254 characters before the rest of the pattern runs; login and `/forgot` check the IP bucket first; requester names from the web form and inbound mail are capped at 200 characters. |
+| 32 | CPU exhaustion | Quoted-reply folding, the HTML-to-text flattener and Markdown link matching were quadratic on crafted input (the first two reachable from the web form and inbound mail; folding runs on every ticket render). | Single-pass rewrites; link labels bounded. |
+| 33 | Unhandled input | `sort` and locale lookups used `in`, so names inherited from `Object.prototype` passed as valid keys (a 500 on the ticket list and API). A form body that could not be parsed was a 500 on every browser POST. | `Object.hasOwn`; unparseable form bodies answer 400. |
+| 34 | Data minimisation | The per-contact export listed file names of attachments on internal notes (including messages a merge had turned into notes). | Only attachments of public messages, as in the portal. |
+| 35 | Caching / indexing | Survey, invite and password-reset pages are opened by a secret link but lacked the `no-store` / `noindex` treatment of portal pages (#16). | Same headers as the portal. |
+
+Test count when the sixth pass ended: 421 passing (67 files), typecheck clean.
