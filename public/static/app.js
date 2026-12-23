@@ -750,7 +750,10 @@
         if (ping) clearInterval(ping);
         failures++;
         poll();
-        if (failures < 6) setTimeout(open, Math.min(30000, 1000 * Math.pow(2, failures)));
+        // Back off to once a minute rather than giving up: after a laptop
+        // wakes or the network returns, the tab gets its socket (and the
+        // presence it carries) back instead of polling until reloaded.
+        setTimeout(open, failures < 6 ? Math.min(30000, 1000 * Math.pow(2, failures)) : 60000);
       };
     }
     open();
