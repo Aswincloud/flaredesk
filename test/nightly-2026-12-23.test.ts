@@ -171,6 +171,33 @@ describe('contact export', () => {
   });
 });
 
+describe('contact export (batched)', () => {
+  it('keeps the messages, files and rating of each ticket apart', async () => {
+    const w = await makeWorkspace();
+    const first = await newTicket(w, { email: 'bundle@example.com', subject: 'First', body: 'first body' });
+    const second = await newTicket(w, { email: 'bundle@example.com', subject: 'Second', body: 'second body' });
+    await newTicket(w, { email: 'stranger@example.com', subject: 'Not theirs', body: 'stranger body' });
+    await w.browser.post(`/tickets/${second}/messages`, { body: 'answer two', kind: 'reply', files: new File(['a'], 'two.txt', { type: 'text/plain' }) });
+    await w.browser.post(`/tickets/${second}/messages`, { body: 'hidden', kind: 'note' });
+    const t2 = await env.DB.prepare('SELECT id, contact_id FROM tickets WHERE workspace_id = ?1 AND number = ?2').bind(w.workspaceId, second).first<{ id: string; contact_id: string }>();
+    await env.DB.prepare("INSERT INTO csat_ratings (id, workspace_id, ticket_id, token_hash, rating, comment, created_at, rated_at) VALUES (?1, ?2, ?3, ?1, 'good', 'thanks', 1, 2)")
+      .bind(`csat-${w.slug}`, w.workspaceId, t2!.id)
+      .run();
+
+    const doc = (await (await w.browser.get(`/contacts/${t2!.contact_id}/export`)).json()) as {
+      tickets: { number: number; messages: { body: string }[]; attachments: { filename: string }[]; satisfaction: { rating: string; comment: string } | null }[];
+    };
+    expect(doc.tickets.map((t) => t.number)).toEqual([first, second]);
+    expect(doc.tickets[0]!.messages.map((m) => m.body)).toEqual(['first body']);
+    expect(doc.tickets[0]!.attachments).toEqual([]);
+    expect(doc.tickets[0]!.satisfaction).toBeNull();
+    expect(doc.tickets[1]!.messages.map((m) => m.body)).toEqual(['second body', 'answer two']);
+    expect(doc.tickets[1]!.attachments).toEqual([{ filename: 'two.txt', content_type: 'text/plain', size: 1 }]);
+    expect(doc.tickets[1]!.satisfaction).toEqual({ rating: 'good', comment: 'thanks' });
+    expect(JSON.stringify(doc)).not.toContain('stranger body');
+  });
+});
+
 describe('contacts created at the same moment', () => {
   it('share one row instead of failing', async () => {
     const w = await makeWorkspace();

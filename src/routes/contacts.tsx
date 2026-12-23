@@ -523,23 +523,42 @@ contacts.get('/contacts/:id/export', async (c) => {
   const contact = await getContactRow(ws, c.req.param('id'));
   if (!contact) return c.notFound();
   const tickets = await ws.all<TicketRow>('SELECT * FROM tickets WHERE workspace_id = ?1 AND contact_id = ?2 ORDER BY created_at', contact.id);
+  // Three queries for the whole contact rather than three per ticket: a
+  // long-standing customer would otherwise run past the per-request query limit.
+  const MINE = 'ticket_id IN (SELECT id FROM tickets WHERE workspace_id = ?1 AND contact_id = ?2)';
+  const [allMessages, allFiles, allRatings] = await Promise.all([
+    ws.all<{ ticket_id: string; author_type: string; author_name: string | null; body_text: string; created_at: number }>(
+      `SELECT ticket_id, author_type, author_name, body_text, created_at FROM messages WHERE workspace_id = ?1 AND public = 1 AND ${MINE} ORDER BY created_at`,
+      contact.id,
+    ),
+    // Only files on public messages, like the portal: internal notes (and
+    // messages a merge turned into notes) are staff working data.
+    ws.all<{ ticket_id: string; filename: string; content_type: string; size: number }>(
+      `SELECT a.ticket_id, a.filename, a.content_type, a.size FROM attachments a
+       JOIN messages m ON m.workspace_id = a.workspace_id AND m.id = a.message_id AND m.public = 1
+       WHERE a.workspace_id = ?1 AND a.${MINE} ORDER BY a.created_at`,
+      contact.id,
+    ),
+    ws.all<{ ticket_id: string; rating: string | null; comment: string | null }>(`SELECT ticket_id, rating, comment FROM csat_ratings WHERE workspace_id = ?1 AND ${MINE}`, contact.id),
+  ]);
+  const byTicket = <T extends { ticket_id: string }>(rows: T[]) => {
+    const map = new Map<string, T[]>();
+    for (const r of rows) {
+      const list = map.get(r.ticket_id);
+      if (list) list.push(r);
+      else map.set(r.ticket_id, [r]);
+    }
+    return map;
+  };
+  const messagesOf = byTicket(allMessages);
+  const filesOf = byTicket(allFiles);
+  const ratingOf = byTicket(allRatings);
   const out = [];
   for (const t of tickets) {
-    const [messages, files, csat] = await Promise.all([
-      ws.all<{ author_type: string; author_name: string | null; body_text: string; created_at: number }>(
-        'SELECT author_type, author_name, body_text, created_at FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 AND public = 1 ORDER BY created_at',
-        t.id,
-      ),
-      // Only files on public messages, like the portal: internal notes (and
-      // messages a merge turned into notes) are staff working data.
-      ws.all<{ filename: string; content_type: string; size: number }>(
-        `SELECT a.filename, a.content_type, a.size FROM attachments a
-         JOIN messages m ON m.workspace_id = a.workspace_id AND m.id = a.message_id AND m.public = 1
-         WHERE a.workspace_id = ?1 AND a.ticket_id = ?2`,
-        t.id,
-      ),
-      ws.first<{ rating: string | null; comment: string | null }>('SELECT rating, comment FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
-    ]);
+    const messages = messagesOf.get(t.id) ?? [];
+    const files = (filesOf.get(t.id) ?? []).map((f) => ({ filename: f.filename, content_type: f.content_type, size: f.size }));
+    const rated = ratingOf.get(t.id)?.[0];
+    const csat = rated ? { rating: rated.rating, comment: rated.comment } : null;
     out.push({
       number: t.number,
       subject: t.subject,
