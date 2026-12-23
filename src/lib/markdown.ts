@@ -5,7 +5,7 @@ import { escapeHtml } from './text';
 // Every piece of text is escaped before markup is added and raw HTML is never
 // passed through, so article authors can't inject script into public pages.
 
-const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/(?![\/\\])[^\s)]*)\)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
+const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]{1,300})\]\((https?:\/\/[^\s)]+|\/(?![\/\\])[^\s)]*)\)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
 export function inline(text: string): string {
   let out = '';
@@ -85,7 +85,7 @@ export function renderMarkdown(src: string): string {
 export function excerpt(src: string, n = 160): string {
   const plain = src
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]{1,300})\]\([^)]{0,2000}\)/g, '$1')
     .replace(/[#*`>-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { containsSql } from '../lib/search';
 import { createChatwootToken, validChatwootApiToken } from '../channels/chatwoot';
 import { createApiKey } from '../lib/apikeys';
 import { agentActor, assignable, depsFrom, listMembers, type AppContext, type HonoEnv } from '../lib/context';
@@ -604,14 +605,12 @@ const AUDIT_PAGE = 50;
 settings.get('/settings/audit', async (c) => {
   const page = Math.min(Math.max(parseInt(c.req.query('page') ?? '1', 10) || 1, 1), 200);
   const q = (c.req.query('q') ?? '').trim().slice(0, 50);
-  const like = '%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%';
   const rows = await c.get('ws').all<AuditListRow>(
     `SELECT a.actor_name, a.actor_type, a.action, a.detail, a.created_at, t.number AS ticket_number
      FROM audit_log a LEFT JOIN tickets t ON t.workspace_id = a.workspace_id AND t.id = a.ticket_id
-     WHERE a.workspace_id = ?1 AND (?2 = '' OR a.action LIKE ?3 ESCAPE '\\')
-     ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?4 OFFSET ?5`,
+     WHERE a.workspace_id = ?1 AND (?2 = '' OR ${containsSql('a.action', '?2')})
+     ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?3 OFFSET ?4`,
     q,
-    like,
     AUDIT_PAGE + 1,
     (page - 1) * AUDIT_PAGE,
   );

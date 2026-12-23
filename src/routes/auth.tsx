@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext, HonoEnv } from '../lib/context';
+import { MAX_EMAIL_LENGTH } from '../lib/text';
 import { hashPassword, sha256Hex, verifyPassword } from '../lib/crypto';
 import { now, newId, scoped } from '../lib/db';
 import { clientIp, rateLimit } from '../lib/ratelimit';
@@ -13,7 +14,7 @@ import { SsoInviteButtons, SsoLinks } from '../views/sso';
 export const auth = new Hono<HonoEnv>();
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const EMAIL_RE = /^(?=.{3,254}$)[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 export const MIN_PASSWORD = 10;
 
 function SetupPage({ csrf, error, values }: { csrf: string; error?: string; values?: Record<string, string> }) {
@@ -114,11 +115,16 @@ auth.post('/login', async (c) => {
   const password = typeof b['password'] === 'string' ? b['password'] : '';
   const ip = clientIp(c.req.raw);
   // Two buckets: per IP (spraying) and per account (targeted guessing).
-  const okIp = await rateLimit(c.env.DB, '', `login-ip:${ip}`, 20, 15 * 60 * 1000);
-  const okAcct = await rateLimit(c.env.DB, '', `login-acct:${email}`, 10, 15 * 60 * 1000);
-  if (!okIp || !okAcct) {
-    return c.html(<LoginPage csrf={c.get('csrf')} error="Too many attempts. Try again in 15 minutes." email={email} providers={ssoProviders(c.env)} />, 429);
+  // No account has an address this long; refuse it before it becomes a limiter key.
+  if (email.length > MAX_EMAIL_LENGTH) {
+    return c.html(<LoginPage csrf={c.get('csrf')} error="Wrong email or password." providers={ssoProviders(c.env)} />, 401);
   }
+  const tooMany = () =>
+    c.html(<LoginPage csrf={c.get('csrf')} error="Too many attempts. Try again in 15 minutes." email={email} providers={ssoProviders(c.env)} />, 429);
+  // The IP bucket is checked first: once it is spent, this address can no
+  // longer create per-account rows for emails of its choosing.
+  if (!(await rateLimit(c.env.DB, '', `login-ip:${ip}`, 20, 15 * 60 * 1000))) return tooMany();
+  if (!(await rateLimit(c.env.DB, '', `login-acct:${email}`, 10, 15 * 60 * 1000))) return tooMany();
   // Unscoped: login is how we discover which workspace the user belongs to.
   // The same email may exist in several workspaces; the first whose password
   // matches wins.

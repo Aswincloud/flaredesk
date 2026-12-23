@@ -434,7 +434,8 @@ account.post('/forgot', async (c) => {
   const email = str((await c.req.parseBody())['email']).toLowerCase();
   if (!EMAIL_RE.test(email)) return c.html(<ForgotPage c={c} error="Enter a valid email address." />, 400);
   const okIp = await rateLimit(c.env.DB, '', `forgot-ip:${clientIp(c.req.raw)}`, 10, 60 * 60 * 1000);
-  const okEmail = await rateLimit(c.env.DB, '', `forgot-email:${email}`, 3, 60 * 60 * 1000);
+  // Only counted while the IP bucket has room, so one address can't fill the limiter table.
+  const okEmail = okIp && (await rateLimit(c.env.DB, '', `forgot-email:${email}`, 3, 60 * 60 * 1000));
   // Same answer whether or not the account exists, so this can't enumerate users.
   if (okIp && okEmail) {
     // Unscoped by necessity: the email is all we know. One link per workspace membership.

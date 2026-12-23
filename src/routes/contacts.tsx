@@ -1,5 +1,6 @@
 import { importContacts, MAX_CONTACT_ROWS } from '../lib/contactimport';
 import { Hono } from 'hono';
+import { containsSql } from '../lib/search';
 import { auditStmt } from '../lib/audit';
 import { agentActor, depsFrom, isAdmin, type AuthInfo, type HonoEnv } from '../lib/context';
 import type { Scoped } from '../lib/db';
@@ -25,10 +26,6 @@ interface ContactListRow extends ContactRow {
   last_at: number | null;
   org_id: string | null;
   org_name: string | null;
-}
-
-function likeTerm(s: string): string {
-  return '%' + s.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
 }
 
 function ContactsPage({ auth, csrf, rows, q, page, hasMore, notice, error }: { auth: AuthInfo; csrf: string; rows: ContactListRow[]; q: string; page: number; hasMore: boolean; notice?: string | undefined; error?: string | undefined }) {
@@ -111,7 +108,7 @@ function ContactsPage({ auth, csrf, rows, q, page, hasMore, notice, error }: { a
 contacts.get('/contacts', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100);
   const page = Math.min(Math.max(parseInt(c.req.query('page') ?? '1', 10) || 1, 1), 500);
-  const where = q ? "AND (c.name LIKE ?2 ESCAPE '\\' OR c.email LIKE ?2 ESCAPE '\\' OR c.phone LIKE ?2 ESCAPE '\\')" : "AND ?2 = ''";
+  const where = q ? `AND (${containsSql('c.name', '?2')} OR ${containsSql('c.email', '?2')} OR ${containsSql('c.phone', '?2')})` : "AND ?2 = ''";
   const rows = await c.get('ws').all<ContactListRow>(
     `SELECT c.*, (SELECT COUNT(*) FROM tickets t WHERE t.workspace_id = c.workspace_id AND t.contact_id = c.id) AS tickets,
        (SELECT MAX(created_at) FROM tickets t WHERE t.workspace_id = c.workspace_id AND t.contact_id = c.id) AS last_at,
@@ -119,7 +116,7 @@ contacts.get('/contacts', async (c) => {
      FROM contacts c LEFT JOIN organizations o ON o.workspace_id = c.workspace_id AND o.id = c.organization_id
      WHERE c.workspace_id = ?1 ${where}
      ORDER BY last_at DESC NULLS LAST, c.created_at DESC LIMIT ?3 OFFSET ?4`,
-    q ? likeTerm(q) : '',
+    q,
     PAGE + 1,
     (page - 1) * PAGE,
   );
@@ -533,7 +530,14 @@ contacts.get('/contacts/:id/export', async (c) => {
         'SELECT author_type, author_name, body_text, created_at FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 AND public = 1 ORDER BY created_at',
         t.id,
       ),
-      ws.all<{ filename: string; content_type: string; size: number }>('SELECT filename, content_type, size FROM attachments WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
+      // Only files on public messages, like the portal: internal notes (and
+      // messages a merge turned into notes) are staff working data.
+      ws.all<{ filename: string; content_type: string; size: number }>(
+        `SELECT a.filename, a.content_type, a.size FROM attachments a
+         JOIN messages m ON m.workspace_id = a.workspace_id AND m.id = a.message_id AND m.public = 1
+         WHERE a.workspace_id = ?1 AND a.ticket_id = ?2`,
+        t.id,
+      ),
       ws.first<{ rating: string | null; comment: string | null }>('SELECT rating, comment FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
     ]);
     out.push({

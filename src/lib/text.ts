@@ -29,21 +29,57 @@ export function textToHtml(text: string): string {
     .replace(/\n/g, '<br>');
 }
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'",
+  // What mail clients commonly emit for typography and Western European text.
+  rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026',
+  bull: '\u2022', middot: '\u00b7', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', euro: '\u20ac', pound: '\u00a3', deg: '\u00b0',
+  laquo: '\u00ab', raquo: '\u00bb', szlig: '\u00df',
+  auml: '\u00e4', ouml: '\u00f6', uuml: '\u00fc', Auml: '\u00c4', Ouml: '\u00d6', Uuml: '\u00dc',
+  eacute: '\u00e9', egrave: '\u00e8', ecirc: '\u00ea', agrave: '\u00e0', acirc: '\u00e2', ccedil: '\u00e7', ocirc: '\u00f4', ugrave: '\u00f9', icirc: '\u00ee',
+  aacute: '\u00e1', iacute: '\u00ed', oacute: '\u00f3', uacute: '\u00fa', ntilde: '\u00f1', iexcl: '\u00a1', iquest: '\u00bf',
+};
+
+/**
+ * Removes <script>, <style> and <head> blocks. A loop rather than one lazy
+ * regex: that rescans to the end of the input for every opener that has no
+ * closer, which is quadratic on mail made of unclosed tags.
+ */
+function dropHiddenBlocks(html: string): string {
+  const opener = /<(script|style|head)(?![a-z0-9-])/gi;
+  const unclosed = new Set<string>();
+  let out = '';
+  let pos = 0;
+  for (let m = opener.exec(html); m; m = opener.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const closer = new RegExp(`</${tag}>`, 'gi');
+    closer.lastIndex = opener.lastIndex;
+    if (!closer.exec(html)) {
+      // No closer from here on means none for any later opener either.
+      unclosed.add(tag);
+      continue;
+    }
+    out += html.slice(pos, m.index);
+    pos = closer.lastIndex;
+    opener.lastIndex = pos;
+  }
+  return out + html.slice(pos);
+}
 
 /** Very small HTML → text flattener for inbound mail that has no text part. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, '')
+  return dropHiddenBlocks(html)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
+    // [^<>] rather than [^>]: each attempt stops at the next "<", so a run of unclosed tags stays linear.
+    .replace(/<[^<>]+>/g, '')
     .replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (all, e: string) => {
       if (e[0] === '#') {
         const code = e[1]?.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
         return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
       }
-      return ENTITIES[e.toLowerCase()] ?? all;
+      return (Object.hasOwn(ENTITIES, e) ? ENTITIES[e] : ENTITIES[e.toLowerCase()]) ?? all;
     })
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -69,7 +105,12 @@ export function truncate(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 1) + '…';
 }
 
-export const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
+/** Longest address SMTP can carry (RFC 5321 path limit). */
+export const MAX_EMAIL_LENGTH = 254;
+
+// The length check comes first, so an oversized value is refused before the
+// rest of the pattern runs and can never be stored or used as a limiter key.
+export const EMAIL_RE = /^(?=.{3,254}$)[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 
 export function normEmail(s: string | null | undefined): string {
   return (s ?? '').trim().toLowerCase();

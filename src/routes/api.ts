@@ -10,7 +10,7 @@ import { downloadResponse, MAX_FILES } from '../lib/http';
 import { fieldInputFromApi, fieldsJson, fieldValues, listFields, normalizeValue, saveFieldValues } from '../lib/fields';
 import { runRules } from '../lib/rules';
 import { groupExists, listGroupsWithMembers } from '../lib/groups';
-import { listTickets, normalizeFilter } from '../lib/search';
+import { containsSql, listTickets, normalizeFilter } from '../lib/search';
 import { EMAIL_RE, normEmail } from '../lib/text';
 import {
   addMessage,
@@ -290,20 +290,15 @@ function contactJson(c: { id: string; name: string | null; email: string | null;
   return { id: c.id, name: c.name, email: c.email, phone: c.phone, created_at: new Date(c.created_at).toISOString() };
 }
 
-function likeTerm(v: string): string {
-  return '%' + v.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
-}
-
 api.get('/contacts', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100);
   const page = Math.min(Math.max(parseInt(c.req.query('page') ?? '1', 10) || 1, 1), 1000);
   const perPage = Math.min(Math.max(parseInt(c.req.query('per_page') ?? '25', 10) || 25, 1), 100);
   const rows = await c.get('ws').all<{ id: string; name: string | null; email: string | null; phone: string | null; created_at: number }>(
     `SELECT id, name, email, phone, created_at FROM contacts WHERE workspace_id = ?1
-       AND (?2 = '' OR name LIKE ?3 ESCAPE '\\' OR email LIKE ?3 ESCAPE '\\')
-     ORDER BY created_at DESC LIMIT ?4 OFFSET ?5`,
+       AND (?2 = '' OR ${containsSql('name', '?2')} OR ${containsSql('email', '?2')})
+     ORDER BY created_at DESC LIMIT ?3 OFFSET ?4`,
     q,
-    likeTerm(q),
     perPage + 1,
     (page - 1) * perPage,
   );

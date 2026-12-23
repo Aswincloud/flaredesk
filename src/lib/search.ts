@@ -46,7 +46,7 @@ export function normalizeFilter(q: Record<string, string | undefined>): Required
     group: /^[0-9a-f-]{36}$/.test(q['group'] ?? '') ? q['group']! : '',
     tag: (q['tag'] ?? '').trim().toLowerCase().slice(0, 30),
     q: (q['q'] ?? '').trim().slice(0, 200),
-    sort: q['sort'] && q['sort'] in SORTS ? q['sort'] : 'updated',
+    sort: q['sort'] && Object.hasOwn(SORTS, q['sort']) ? q['sort'] : 'updated',
     dir: q['dir'] === 'asc' ? 'asc' : 'desc',
     page,
   };
@@ -142,9 +142,14 @@ export async function queueCounts(ws: Scoped, me: string, at = Date.now()): Prom
   return r ?? { active: 0, mine: 0, unassigned: 0, overdue: 0 };
 }
 
-/** Escapes LIKE wildcards so a search for "100%" matches literally. */
-function likeTerm(s: string): string {
-  return '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+/**
+ * SQL for "column contains the bound text", ASCII case-insensitive like LIKE.
+ * Not LIKE itself: D1 refuses LIKE patterns longer than 50 bytes ("pattern
+ * too complex"), which a pasted subject or a long email address exceeds, and
+ * instr() needs no wildcard escaping.
+ */
+export function containsSql(column: string, param: string): string {
+  return `instr(lower(${column}), lower(${param})) > 0`;
 }
 
 export async function listTickets(ws: Scoped, filter: Required<TicketFilter>, me: string, pageSize = PAGE_SIZE): Promise<{ rows: ListRow[]; hasMore: boolean }> {
@@ -178,17 +183,18 @@ export async function listTickets(ws: Scoped, filter: Required<TicketFilter>, me
   if (ops.from) {
     // from:alice@x.com matches the address; from:x.com (or @x.com) the whole domain.
     const v = ops.from.replace(/^@/, '');
-    where.push(v.includes('@') ? `c.email = ${p(v)}` : `c.email LIKE ${p('%@' + v.replace(/[\\%_]/g, (ch) => '\\' + ch))} ESCAPE '\\'`);
+    if (v.includes('@')) where.push(`c.email = ${p(v)}`);
+    else {
+      // Suffix match without LIKE (see containsSql).
+      const suffix = p('@' + v);
+      where.push(`substr(c.email, -length(${suffix})) = ${suffix}`);
+    }
   }
   if (f.tag) where.push(`EXISTS (SELECT 1 FROM ticket_tags tt WHERE tt.workspace_id = t.workspace_id AND tt.ticket_id = t.id AND tt.tag = ${p(f.tag)})`);
   if (f.q) {
     const num = /^#?(\d{1,9})$/.exec(f.q);
-    const like = p(likeTerm(f.q));
-    const conds = [
-      `t.subject LIKE ${like} ESCAPE '\\'`,
-      `c.email LIKE ${like} ESCAPE '\\'`,
-      `c.name LIKE ${like} ESCAPE '\\'`,
-    ];
+    const term = p(f.q);
+    const conds = [containsSql('t.subject', term), containsSql('c.email', term), containsSql('c.name', term)];
     const fts = ftsQuery(f.q);
     if (fts) {
       // FTS5 finds matching rowids across the install; the join back to

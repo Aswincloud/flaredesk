@@ -63,8 +63,16 @@ export async function sendDue(deps: Deps, ws: Scoped, w: WorkspaceRow, at: numbe
     const actor: Actor = { type: 'agent', id: m.author_id, name: m.author_name };
     try {
       const r = await addMessage(deps, ws, w, ticket, { body: m.body, public: !!m.public, authorType: 'agent', actor });
-      if (m.status_after && isStatus(m.status_after)) await updateTicket(deps, ws, w, r.ticket, { status: m.status_after }, actor);
       sent++;
+      // The message is out: a failing status change must not put it back in
+      // the queue, or the customer would be mailed the same reply again.
+      if (m.status_after && isStatus(m.status_after)) {
+        try {
+          await updateTicket(deps, ws, w, r.ticket, { status: m.status_after }, actor);
+        } catch (e) {
+          console.error('scheduled status change failed', m.id, e);
+        }
+      }
     } catch (e) {
       // Put it back (retried next run) rather than losing the agent's message.
       console.error('scheduled send failed', m.id, e);
