@@ -377,6 +377,10 @@ describe('portal replies copied back to Chatwoot', () => {
     expect((await post(token, evt('ok', { reopen: false }))).json).toMatchObject({ action: 'appended', status: 'solved' });
     expect((await ticketByNumber(ws, c.json.ticket))!.status).toBe('solved');
     expect((await rows("SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = 'ok'", t.id)).length).toBe(1);
+    // A snoozed ticket keeps its wake-up time, or it would stay pending for good.
+    await ws.run("UPDATE tickets SET status = 'pending', snoozed_until = 9999999999999 WHERE workspace_id = ?1 AND id = ?2", t.id);
+    expect((await post(token, evt('thanks', { reopen: false }))).json).toMatchObject({ status: 'pending' });
+    expect(await rows('SELECT status, snoozed_until FROM tickets WHERE id = ?1', t.id)).toEqual([{ status: 'pending', snoozed_until: 9999999999999 }]);
     expect((await post(token, evt('it is still empty'))).json).toMatchObject({ action: 'appended', status: 'open' });
     expect((await ticketByNumber(ws, c.json.ticket))!.status).toBe('open');
   });

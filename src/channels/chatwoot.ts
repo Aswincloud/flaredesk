@@ -148,9 +148,9 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
     if (n.portalLink && r.ticket.contact_id) out.portal_url = portalUrl(deps.origin, await createPortalToken(ws, r.ticket.contact_id, r.ticket.id));
     return out;
   };
-  // "lookup": true - read-only: how is this conversation's latest ticket
-  // doing? Unlike every other call it also finds a closed one, so a bot can
-  // answer "is my ticket closed?". Never writes a message or opens a ticket.
+  // "lookup": true - read-only: how is this conversation's ticket doing? The
+  // one that takes new messages if there is one, else the latest closed one,
+  // so a bot can answer "is my ticket closed?". Never writes anything.
   if (payload['lookup'] === true) {
     const latest = existing ?? (ref ? await ws.first<TicketRow>('SELECT * FROM tickets WHERE workspace_id = ?1 AND external_ref = ?2 ORDER BY created_at DESC LIMIT 1', ref) : null);
     return latest ? withLink({ action: 'exists', ticket: latest }) : { action: 'ignored' };

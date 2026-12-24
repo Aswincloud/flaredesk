@@ -589,7 +589,7 @@ export interface AddMessageInput {
   attachments?: FileInput[];
   /** Skip emailing the requester (e.g. replies imported from Chatwoot). */
   silent?: boolean;
-  /** A requester's message that needs no action ("ok, thanks"): don't reopen the ticket for it. */
+  /** A requester's message that needs no action ("ok, thanks"): don't reopen or wake the ticket for it. */
   keepStatus?: boolean;
 }
 
@@ -620,7 +620,7 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
     updated.solved_at = null;
   }
   // A requester writing back wakes a snoozed ticket.
-  if (input.authorType === 'contact' && ticket.snoozed_until) updated.snoozed_until = null;
+  if (input.authorType === 'contact' && !input.keepStatus && ticket.snoozed_until) updated.snoozed_until = null;
   if (mailsOut && !input.silent) {
     // Pre-assign the Message-ID so the customer's reply threads back to us.
     message.email_message_id = messageIdFor(deps.env, message.id);
@@ -629,13 +629,15 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
     insertMessageStmt(ws, message),
     ws.prepare(
       // Only clear the snooze on purpose; never write back a possibly stale value.
-      'UPDATE tickets SET updated_at = ?2, first_responded_at = ?3, status = ?4, solved_at = ?5, snoozed_until = CASE WHEN ?7 = 1 THEN NULL ELSE snoozed_until END WHERE workspace_id = ?1 AND id = ?6',
+      // Likewise with keepStatus (?8): an agent may have changed the status since we read it.
+      'UPDATE tickets SET updated_at = ?2, first_responded_at = ?3, status = CASE WHEN ?8 = 1 THEN status ELSE ?4 END, solved_at = CASE WHEN ?8 = 1 THEN solved_at ELSE ?5 END, snoozed_until = CASE WHEN ?7 = 1 THEN NULL ELSE snoozed_until END WHERE workspace_id = ?1 AND id = ?6',
       t,
       updated.first_responded_at,
       updated.status,
       updated.solved_at,
       ticket.id,
       ticket.snoozed_until && !updated.snoozed_until ? 1 : 0,
+      input.keepStatus ? 1 : 0,
     ),
     auditStmt(ws, ticket.id, input.actor, input.public ? 'message.public' : 'message.note'),
   ];
