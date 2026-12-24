@@ -202,7 +202,7 @@ describe('Chatwoot integration', () => {
     expect(t).toMatchObject({ channel: 'chatwoot', external_ref: 'chatwoot:3:7', external_url: 'https://chat.example.com/app/accounts/3/conversations/7' });
 
     const reply = await post(token, { event: 'message_created', message_type: 'outgoing', content: 'Sorry, fixing it', account: { id: 3 }, conversation: conv, sender: { name: 'Olga' } });
-    expect(reply.json).toEqual({ action: 'appended', ticket: n, status: 'new' });
+    expect(reply.json).toEqual({ action: 'appended', ticket: n, status: 'open' });
     const note = await post(token, { event: 'message_created', message_type: 'outgoing', private: true, content: 'internal', account: { id: 3 }, conversation: conv, sender: { name: 'Olga' } });
     expect(note.json.action).toBe('appended');
     const msgs = await ws.all<{ public: number; author_type: string }>('SELECT public, author_type FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 ORDER BY created_at, rowid', t!.id);
