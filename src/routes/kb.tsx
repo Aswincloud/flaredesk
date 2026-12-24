@@ -4,6 +4,7 @@ import { auditStmt } from '../lib/audit';
 import { agentActor, type AppContext, type AuthInfo, type HonoEnv, type WorkspaceRow } from '../lib/context';
 import { newId, now, scoped, type Scoped } from '../lib/db';
 import { str } from '../lib/http';
+import { containsSql } from '../lib/search';
 import { excerpt, renderMarkdown } from '../lib/markdown';
 import { requireAgent } from '../lib/session';
 import { clientIp, rateLimit } from '../lib/ratelimit';
@@ -41,22 +42,18 @@ export interface ArticleRow {
 const COLS = 'id, slug, title, body, category, published, views, updated_at, helpful_yes, helpful_no';
 export const MAX_ARTICLE = 50_000;
 
-function likeTerm(s: string): string {
-  return '%' + s.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
-}
-
 export async function searchArticles(ws: Scoped, q: string, limit: number, publishedOnly: boolean): Promise<ArticleRow[]> {
   const pub = publishedOnly ? 'AND published = 1' : '';
   if (!q) return ws.all<ArticleRow>(`SELECT ${COLS} FROM articles WHERE workspace_id = ?1 ${pub} ORDER BY category, title LIMIT ?2`, limit);
   // Every word must appear in the title or body; title hits rank first.
   const words = q.split(/\s+/).filter((x) => x.length >= 2).slice(0, 5);
   if (!words.length) return [];
-  const params = words.map(likeTerm);
-  const conds = params.map((_, i) => `(title LIKE ?${i + 2} ESCAPE '\\' OR body LIKE ?${i + 2} ESCAPE '\\')`).join(' AND ');
+  const params = words;
+  const conds = params.map((_, i) => `(${containsSql('title', `?${i + 2}`)} OR ${containsSql('body', `?${i + 2}`)})`).join(' AND ');
   const limitParam = `?${params.length + 2}`;
   return ws.all<ArticleRow>(
     `SELECT ${COLS} FROM articles WHERE workspace_id = ?1 ${pub} AND ${conds}
-     ORDER BY (title LIKE ?2 ESCAPE '\\') DESC, views DESC LIMIT ${limitParam}`,
+     ORDER BY (${containsSql('title', '?2')}) DESC, views DESC LIMIT ${limitParam}`,
     ...params,
     limit,
   );

@@ -146,12 +146,18 @@ export const csrf: MiddlewareHandler<HonoEnv> = async (c, next) => {
       return c.text('Cross-origin request blocked', 403);
     }
     let sent = c.req.header('X-CSRF-Token') ?? '';
-    if (!sent) {
-      const ct = c.req.header('Content-Type') ?? '';
-      if (ct.includes('form')) {
-        const body = await c.req.parseBody();
-        sent = typeof body['_csrf'] === 'string' ? body['_csrf'] : '';
+    const ct = c.req.header('Content-Type') ?? '';
+    if (ct.includes('form')) {
+      // Parsed here even when the header carries the token: Hono caches the
+      // result for the handler, and a body that isn't valid form data (e.g.
+      // multipart without a boundary) is a client error, not a crash.
+      let body: Awaited<ReturnType<typeof c.req.parseBody>>;
+      try {
+        body = await c.req.parseBody();
+      } catch {
+        return c.text('The form could not be read. Reload the page and try again.', 400);
       }
+      if (!sent) sent = typeof body['_csrf'] === 'string' ? body['_csrf'] : '';
     }
     if (!getCookie(c, CSRF_COOKIE) || !sent || !timingSafeEqual(sent, token)) {
       return c.text('Invalid or missing CSRF token. Reload the page and try again.', 403);

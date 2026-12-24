@@ -49,7 +49,11 @@ app.use('*', async (c, next) => {
   if (c.res.status !== 101 && !c.res.headers.has('Cache-Control') && (c.get('auth') || portalPage)) {
     c.res.headers.set('Cache-Control', 'private, no-store');
   }
-  if (portalPage) c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  // Other pages opened by a secret link from an email (survey, invite,
+  // password reset) show who it was sent to: same treatment as the portal.
+  const tokenPage = portalPage || /^\/(?:csat|invite|reset)\//.test(c.req.path);
+  if (tokenPage && !portalPage && c.res.status !== 101 && !c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'private, no-store');
+  if (tokenPage) c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
   if (c.res.headers.get('X-FD-Embed') === '1') {
     c.res.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
     c.res.headers.delete('X-FD-Embed');

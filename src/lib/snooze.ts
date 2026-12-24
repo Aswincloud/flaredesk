@@ -55,8 +55,12 @@ export async function wakeSnoozed(deps: Deps, ws: Scoped, w: WorkspaceRow, at: n
     at,
   );
   for (const ticket of due) {
-    // updateTicket clears snoozed_until on the status change.
-    const woke = await updateTicket(deps, ws, w, ticket, { status: 'open' }, SYSTEM);
+    // Claim the wake-up first. updateTicket clears snoozed_until only when the
+    // status really changes, so a ticket that is already open (a customer
+    // reply raced the snooze) would otherwise be "woken" again on every run.
+    const claim = await ws.run('UPDATE tickets SET snoozed_until = NULL WHERE workspace_id = ?1 AND id = ?2 AND snoozed_until IS NOT NULL', ticket.id);
+    if (!claim.meta.changes) continue;
+    const woke = await updateTicket(deps, ws, w, { ...ticket, snoozed_until: null }, { status: 'open' }, SYSTEM);
     await addMessage(deps, ws, w, woke, { body: 'Snooze ended; the ticket is back in the queue.', public: false, authorType: 'system', actor: SYSTEM });
   }
   // Solved/closed tickets keep no stale snooze.

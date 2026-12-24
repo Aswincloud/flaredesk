@@ -131,7 +131,9 @@ export async function sendDueSurveys(deps: Deps, ws: Scoped, w: WorkspaceRow, at
       await ws.run('DELETE FROM csat_ratings WHERE workspace_id = ?1 AND id = ?2 AND rated_at IS NULL', d.id);
       continue;
     }
-    await ws.run('UPDATE csat_ratings SET send_after = NULL WHERE workspace_id = ?1 AND id = ?2', d.id);
+    // Claim first, so an overlapping run can't send a second survey.
+    const claim = await ws.run('UPDATE csat_ratings SET send_after = NULL WHERE workspace_id = ?1 AND id = ?2 AND send_after IS NOT NULL', d.id);
+    if (!claim.meta.changes) continue;
     if (await sendCsatSurvey(deps, ws, w, ticket, { now: true })) sent++;
   }
   return sent;

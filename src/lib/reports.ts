@@ -223,7 +223,9 @@ export async function buildReport(ws: Scoped, days: number, at = Date.now(), tz 
   const pct = (met: number, missed: number) => (met + missed ? Math.round((met / (met + missed)) * 100) : null);
 
   const byDay = new Map<string, DayPoint>();
-  for (let i = days - 1; i >= 0; i--) {
+  // `since` is `days` × 24h before `at`, which reaches into one more UTC date
+  // than `days`: include that partial first day so the chart adds up to the totals.
+  for (let i = days; i >= 0; i--) {
     const k = dayKey(at - i * DAY);
     byDay.set(k, { day: k, created: 0, solved: 0 });
   }

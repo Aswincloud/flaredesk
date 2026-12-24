@@ -22,6 +22,14 @@ function isOutlookHeader(lines: string[], i: number): boolean {
 /** Splits a message into the new text and the quoted history (empty if none). */
 export function splitQuoted(text: string): { main: string; quoted: string } {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // Where the trailing block of only "> quoted" (or blank) lines begins, found
+  // in one pass from the end so a message of many ">" lines stays linear.
+  let tail = lines.length;
+  while (tail > 0) {
+    const l = lines[tail - 1]!.trim();
+    if (l && !l.startsWith('>')) break;
+    tail--;
+  }
   let cut = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!.trim();
@@ -30,7 +38,7 @@ export function splitQuoted(text: string): { main: string; quoted: string } {
       break;
     }
     // A trailing block where every remaining non-empty line is "> quoted".
-    if (line.startsWith('>') && lines.slice(i).every((l) => !l.trim() || l.trim().startsWith('>'))) {
+    if (line.startsWith('>') && i >= tail) {
       cut = i;
       break;
     }

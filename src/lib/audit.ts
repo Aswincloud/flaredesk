@@ -16,7 +16,7 @@ export function auditStmt(ws: Scoped, ticketId: string | null, actor: Actor, act
     ticketId,
     actor.type,
     actor.id ?? null,
-    actor.name ?? null,
+    actor.name?.slice(0, 200) ?? null,
     action,
     detail ?? null,
     now(),

@@ -1,5 +1,6 @@
 import { importContacts, MAX_CONTACT_ROWS } from '../lib/contactimport';
 import { Hono } from 'hono';
+import { containsSql } from '../lib/search';
 import { auditStmt } from '../lib/audit';
 import { agentActor, depsFrom, isAdmin, type AuthInfo, type HonoEnv } from '../lib/context';
 import type { Scoped } from '../lib/db';
@@ -25,10 +26,6 @@ interface ContactListRow extends ContactRow {
   last_at: number | null;
   org_id: string | null;
   org_name: string | null;
-}
-
-function likeTerm(s: string): string {
-  return '%' + s.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
 }
 
 function ContactsPage({ auth, csrf, rows, q, page, hasMore, notice, error }: { auth: AuthInfo; csrf: string; rows: ContactListRow[]; q: string; page: number; hasMore: boolean; notice?: string | undefined; error?: string | undefined }) {
@@ -111,7 +108,7 @@ function ContactsPage({ auth, csrf, rows, q, page, hasMore, notice, error }: { a
 contacts.get('/contacts', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100);
   const page = Math.min(Math.max(parseInt(c.req.query('page') ?? '1', 10) || 1, 1), 500);
-  const where = q ? "AND (c.name LIKE ?2 ESCAPE '\\' OR c.email LIKE ?2 ESCAPE '\\' OR c.phone LIKE ?2 ESCAPE '\\')" : "AND ?2 = ''";
+  const where = q ? `AND (${containsSql('c.name', '?2')} OR ${containsSql('c.email', '?2')} OR ${containsSql('c.phone', '?2')})` : "AND ?2 = ''";
   const rows = await c.get('ws').all<ContactListRow>(
     `SELECT c.*, (SELECT COUNT(*) FROM tickets t WHERE t.workspace_id = c.workspace_id AND t.contact_id = c.id) AS tickets,
        (SELECT MAX(created_at) FROM tickets t WHERE t.workspace_id = c.workspace_id AND t.contact_id = c.id) AS last_at,
@@ -119,7 +116,7 @@ contacts.get('/contacts', async (c) => {
      FROM contacts c LEFT JOIN organizations o ON o.workspace_id = c.workspace_id AND o.id = c.organization_id
      WHERE c.workspace_id = ?1 ${where}
      ORDER BY last_at DESC NULLS LAST, c.created_at DESC LIMIT ?3 OFFSET ?4`,
-    q ? likeTerm(q) : '',
+    q,
     PAGE + 1,
     (page - 1) * PAGE,
   );
@@ -526,16 +523,42 @@ contacts.get('/contacts/:id/export', async (c) => {
   const contact = await getContactRow(ws, c.req.param('id'));
   if (!contact) return c.notFound();
   const tickets = await ws.all<TicketRow>('SELECT * FROM tickets WHERE workspace_id = ?1 AND contact_id = ?2 ORDER BY created_at', contact.id);
+  // Three queries for the whole contact rather than three per ticket: a
+  // long-standing customer would otherwise run past the per-request query limit.
+  const MINE = 'ticket_id IN (SELECT id FROM tickets WHERE workspace_id = ?1 AND contact_id = ?2)';
+  const [allMessages, allFiles, allRatings] = await Promise.all([
+    ws.all<{ ticket_id: string; author_type: string; author_name: string | null; body_text: string; created_at: number }>(
+      `SELECT ticket_id, author_type, author_name, body_text, created_at FROM messages WHERE workspace_id = ?1 AND public = 1 AND ${MINE} ORDER BY created_at`,
+      contact.id,
+    ),
+    // Only files on public messages, like the portal: internal notes (and
+    // messages a merge turned into notes) are staff working data.
+    ws.all<{ ticket_id: string; filename: string; content_type: string; size: number }>(
+      `SELECT a.ticket_id, a.filename, a.content_type, a.size FROM attachments a
+       JOIN messages m ON m.workspace_id = a.workspace_id AND m.id = a.message_id AND m.public = 1
+       WHERE a.workspace_id = ?1 AND a.${MINE} ORDER BY a.created_at`,
+      contact.id,
+    ),
+    ws.all<{ ticket_id: string; rating: string | null; comment: string | null }>(`SELECT ticket_id, rating, comment FROM csat_ratings WHERE workspace_id = ?1 AND ${MINE}`, contact.id),
+  ]);
+  const byTicket = <T extends { ticket_id: string }>(rows: T[]) => {
+    const map = new Map<string, T[]>();
+    for (const r of rows) {
+      const list = map.get(r.ticket_id);
+      if (list) list.push(r);
+      else map.set(r.ticket_id, [r]);
+    }
+    return map;
+  };
+  const messagesOf = byTicket(allMessages);
+  const filesOf = byTicket(allFiles);
+  const ratingOf = byTicket(allRatings);
   const out = [];
   for (const t of tickets) {
-    const [messages, files, csat] = await Promise.all([
-      ws.all<{ author_type: string; author_name: string | null; body_text: string; created_at: number }>(
-        'SELECT author_type, author_name, body_text, created_at FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 AND public = 1 ORDER BY created_at',
-        t.id,
-      ),
-      ws.all<{ filename: string; content_type: string; size: number }>('SELECT filename, content_type, size FROM attachments WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
-      ws.first<{ rating: string | null; comment: string | null }>('SELECT rating, comment FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
-    ]);
+    const messages = messagesOf.get(t.id) ?? [];
+    const files = (filesOf.get(t.id) ?? []).map((f) => ({ filename: f.filename, content_type: f.content_type, size: f.size }));
+    const rated = ratingOf.get(t.id)?.[0];
+    const csat = rated ? { rating: rated.rating, comment: rated.comment } : null;
     out.push({
       number: t.number,
       subject: t.subject,

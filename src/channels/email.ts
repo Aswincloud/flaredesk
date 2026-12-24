@@ -208,7 +208,7 @@ export async function handleInbound(deps: Deps, input: InboundInput): Promise<In
   const email = await PostalMime.parse(input.raw as ArrayBuffer);
 
   const fromAddr = normEmail(email.from && 'address' in email.from && email.from.address ? email.from.address : input.from);
-  const fromName = email.from?.name || null;
+  const fromName = email.from?.name?.trim().slice(0, 200) || null;
   if (!fromAddr) return { action: 'ignored', reason: 'no sender' };
   // Our own outbound mail bounced back to us: drop it instead of looping.
   const ownFrom = normEmail((w.email_from || deps.env.EMAIL_FROM || '').replace(/^.*<|>.*$/g, ''));

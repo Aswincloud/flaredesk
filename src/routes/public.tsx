@@ -81,7 +81,7 @@ publicRoutes.post('/w/:slug/new', async (c) => {
   const w = visitorWorkspace(c, await workspaceBySlug(c.env.DB, c.req.param('slug')));
   if (!w) return notFound(c);
   const b = await c.req.parseBody({ all: true });
-  const values = { name: str(b['name']), email: normEmail(str(b['email'])), subject: str(b['subject']), body: str(b['body']) };
+  const values = { name: str(b['name']).slice(0, 200), email: normEmail(str(b['email'])), subject: str(b['subject']), body: str(b['body']) };
   const csrf = c.get('csrf');
   if (!(await rateLimit(c.env.DB, w.id, `webform:${clientIp(c.req.raw)}`, 5, 10 * 60 * 1000))) {
     return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={t_(w.locale, 'error.rate_limited')} />, 429);

@@ -43,7 +43,7 @@ Every error has the same shape:
 
 | Status | `code` | When |
 | --- | --- | --- |
-| 400 | `invalid_json` | Body is not a JSON object |
+| 400 | `invalid_json` | Body is not a JSON object, or is larger than 30 MB (attachments included) |
 | 401 | `unauthorized` | Missing, malformed, revoked or unknown key |
 | 404 | `not_found` | Unknown ticket number or endpoint |
 | 422 | `validation_failed` | Field validation; all problems joined with `; ` |
@@ -142,6 +142,7 @@ Query parameters (all optional):
 | `assignee` | a user id, or `none` for unassigned. (`me` has no meaning for API keys and is ignored.) | any |
 | `priority` | `low`, `normal`, `high`, `urgent` | any |
 | `tag` | a tag name | any |
+| `group` | a group id (`GET /groups`) | any |
 | `q` | search in subject, message bodies, requester email and name; `42` or `#42` also matches the ticket number | – |
 | `sort` | `updated`, `created`, `number`, `priority`, `due` (earliest SLA target) | `updated` |
 | `dir` | `asc`, `desc` | `desc` |
@@ -177,6 +178,7 @@ POST /tickets
 | `priority` | string | no | default `normal`; SLA due times are computed from it |
 | `tags` | string[] | no | |
 | `assignee_id` | string | no | must be a member of the workspace; the assignee is emailed |
+| `group_id` | string | no | a group from `GET /groups`; default is the workspace's default group |
 | `notify_requester` | boolean | no | `true` sends the auto-acknowledgement (with a portal link) if the workspace has auto-acknowledge enabled. Default `false`. |
 
 ```sh
@@ -247,8 +249,8 @@ curl -X POST "$FD/tickets/42/messages" \
   -d '{ "body": "Thanks! Any tracking number?", "author": "requester" }'
 ```
 
-Returns `201` with `{ "data": <message> }`. Fires `message.created`. Attachments are
-not supported through the API in v0.1.
+Returns `201` with `{ "data": <message> }`. Fires `message.created`. To add files,
+see [Attachments](#attachments).
 
 ### Update a ticket
 
@@ -265,7 +267,7 @@ Send only the fields you want to change:
 | `assignee_id` | string or `null` | `null` or `""` unassigns; a new assignee is emailed |
 | `group_id` | string or `null` | move to a group (`GET /groups`); an unassigned ticket entering an auto-assign group gets an assignee |
 | `tags` | string[] | replaces the whole tag set |
-| `subject` | string | non-empty |
+| `subject` | string | non-empty; longer than 250 characters is shortened (create rejects it instead) |
 
 ```sh
 curl -X PATCH "$FD/tickets/42" \
@@ -363,13 +365,13 @@ listed on the same page.
 | Event | When | `data` |
 | --- | --- | --- |
 | `ticket.created` | A ticket is created (any channel) | `{ "ticket": <ticket>, "message": <message> }` |
-| `ticket.updated` | Status, priority, assignee, tags or subject changed by an agent or the API | `{ "ticket": <ticket>, "changes": ["status", "tags"] }` |
+| `ticket.updated` | Status, priority, assignee, group, tags or subject changed by an agent or the API | `{ "ticket": <ticket>, "changes": ["status", "tags"] }` |
 | `message.created` | A reply, note or requester message was added | `{ "ticket": <ticket>, "message": <message> }` |
 | `csat.rated` | A requester rated a solved ticket | `{ "ticket": { "id", "number" }, "rating": "good" \| "bad", "comment": string \| null }` |
 | `sla.breached` | A ticket went past its SLA target (once per breach) | `{ "ticket": { "id", "number" }, "target": "first response" \| "resolution" \| null }` |
 | `ticket.deleted` | Tickets were permanently deleted (spam, GDPR erasure or retention) | `{ "tickets": [{ "id", "number" }], "reason": "spam" \| "erasure" \| "retention" }` |
 
-`changes` contains any of `status`, `priority`, `assignee`, `subject`, `tags`.
+`changes` contains any of `status`, `priority`, `assignee`, `group`, `subject`, `tags`.
 `<ticket>` has the same shape as in the API but without `requester`. Note that
 `message.created` also covers internal notes (`message.public: false`).
 

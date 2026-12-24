@@ -169,8 +169,11 @@ export async function upsertContact(ws: Scoped, c: { email?: string | null; name
   const row: ContactRow = { id: newId(), name, email, phone, created_at: now() };
   // New people join their company's organization by email domain.
   const { orgForEmail } = await import('./orgs');
-  await ws.run(
-    'INSERT INTO contacts (workspace_id, id, name, email, phone, created_at, organization_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
+  // Two first messages from a new address can arrive together (one mail to two
+  // routed addresses, a double-submitted form): the loser of that race must
+  // use the winner's row instead of failing on the unique (workspace, email).
+  const res = await ws.run(
+    'INSERT INTO contacts (workspace_id, id, name, email, phone, created_at, organization_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (workspace_id, email) DO NOTHING',
     row.id,
     row.name,
     row.email,
@@ -178,6 +181,10 @@ export async function upsertContact(ws: Scoped, c: { email?: string | null; name
     row.created_at,
     await orgForEmail(ws, email),
   );
+  if (!res.meta.changes && email) {
+    const winner = await ws.first<ContactRow>('SELECT id, name, email, phone, created_at FROM contacts WHERE workspace_id = ?1 AND email = ?2', email);
+    if (winner) return winner;
+  }
   return row;
 }
 

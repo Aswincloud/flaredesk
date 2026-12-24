@@ -440,7 +440,7 @@ export const LOCALES: Record<string, { label: string; messages: Dict }> = {
 };
 
 export function isLocale(l: string | null | undefined): boolean {
-  return !!l && l in LOCALES;
+  return !!l && Object.hasOwn(LOCALES, l);
 }
 
 export function t(locale: string | null | undefined, key: MessageKey, vars: Record<string, string | number> = {}): string {
@@ -473,7 +473,7 @@ export function negotiate(acceptLanguage: string | null | undefined, fallback: s
     })
     .filter((x) => x.lang && x.q > 0)
     .sort((a, b) => b.q - a.q);
-  return prefs.find((p) => p.lang in LOCALES)?.lang ?? fallback;
+  return prefs.find((p) => Object.hasOwn(LOCALES, p.lang))?.lang ?? fallback;
 }
 
 /** The workspace as a requester should see it: same row, language negotiated per visitor. */
