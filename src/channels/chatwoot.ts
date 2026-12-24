@@ -124,6 +124,8 @@ export function normalize(p: Json, baseUrl: string | null): Normalized | null {
 export interface ChatwootResult {
   action: 'created' | 'appended' | 'exists' | 'ignored';
   ticket?: number;
+  /** The ticket's status after this call. */
+  status?: TicketRow['status'];
   portal_url?: string;
 }
 
@@ -141,11 +143,18 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
   // (a phone number, an Instagram handle) has never proven an email address.
   // Earlier links keep working until they expire.
   const withLink = async (r: { action: ChatwootResult['action']; ticket: TicketRow }): Promise<ChatwootResult> => {
-    const out: ChatwootResult = { action: r.action, ticket: r.ticket.number };
+    const out: ChatwootResult = { action: r.action, ticket: r.ticket.number, status: r.ticket.status };
     // Every ticket has a requester; a contact-less row would just get no link.
     if (n.portalLink && r.ticket.contact_id) out.portal_url = portalUrl(deps.origin, await createPortalToken(ws, r.ticket.contact_id, r.ticket.id));
     return out;
   };
+  // "lookup": true - read-only: how is this conversation's ticket doing? The
+  // one that takes new messages if there is one, else the latest closed one,
+  // so a bot can answer "is my ticket closed?". Never writes anything.
+  if (payload['lookup'] === true) {
+    const latest = existing ?? (ref ? await ws.first<TicketRow>('SELECT * FROM tickets WHERE workspace_id = ?1 AND external_ref = ?2 ORDER BY created_at DESC LIMIT 1', ref) : null);
+    return latest ? withLink({ action: 'exists', ticket: latest }) : { action: 'ignored' };
+  }
   // "Link only": the bot wants the customer's link but has nothing to add.
   // It must neither append an empty message nor open a ticket of its own.
   const linkOnly = n.portalLink === true && !n.body;
@@ -161,6 +170,9 @@ export async function handleChatwoot(deps: Deps, w: WorkspaceRow, payload: Json)
         : { authorType: 'agent' as const, actor: { type: 'api' as const, name: `${actorName} (Chatwoot)` } }),
       // Chatwoot already delivered this message to the customer.
       silent: true,
+      // "reopen": false - the caller knows this message ("ok", "is it
+      // closed?") asks for nothing, so a solved ticket stays solved.
+      ...(payload['reopen'] === false ? { keepStatus: true } : {}),
     });
     return withLink({ action: 'appended', ticket: r.ticket });
   }
