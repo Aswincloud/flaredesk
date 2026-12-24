@@ -342,4 +342,42 @@ describe('portal replies copied back to Chatwoot', () => {
     const t = (await ticketByNumber(ws, created.json.ticket))!;
     expect((await rows('SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = ?2', t.id, 'More details')).length).toBe(1);
   });
+
+  it('lookup reports the status, closed included, and writes nothing', async () => {
+    const { w, ws, token } = await setup();
+    const q = { conversation_id: 88, account_id: 2, lookup: true };
+    // Even with a body and a name, it never creates.
+    expect((await post(token, { ...q, name: 'Lee', body: 'hello' })).json).toEqual({ action: 'ignored' });
+    expect((await rows('SELECT 1 FROM tickets WHERE workspace_id = ?1', w.workspaceId)).length).toBe(0);
+
+    const c = await post(token, { name: 'Lee', subject: 'Empty box', body: 'It was empty', conversation_id: 88, account_id: 2 });
+    expect(c.json).toMatchObject({ action: 'created', status: 'new' });
+    const t = (await ticketByNumber(ws, c.json.ticket))!;
+    for (const status of ['solved', 'closed']) {
+      await ws.run('UPDATE tickets SET status = ?2 WHERE workspace_id = ?1 AND id = ?3', status, t.id);
+      const r = await post(token, { ...q, body: 'is it closed?', portal_link: true });
+      expect(r.json).toMatchObject({ action: 'exists', ticket: c.json.ticket, status });
+      linkPath(r.json.portal_url);
+      expect((await ticketByNumber(ws, c.json.ticket))!.status).toBe(status);
+    }
+    expect((await rows('SELECT 1 FROM messages WHERE ticket_id = ?1', t.id)).length).toBe(1);
+
+    // Another workspace's token sees nothing of it.
+    const other = await setup();
+    expect((await post(other.token, q)).json).toEqual({ action: 'ignored' });
+  });
+
+  it('reopen: false keeps a solved ticket solved; a normal message reopens it', async () => {
+    const { ws, token } = await setup();
+    const c = await post(token, { name: 'Lee', subject: 'Empty box', body: 'It was empty', conversation_id: 89, account_id: 2 });
+    const t = (await ticketByNumber(ws, c.json.ticket))!;
+    const evt = (content: string, extra = {}) => ({ event: 'message_created', message_type: 'incoming', content, append_only: true, ...extra,
+      conversation: { id: 89, meta: { sender: { name: 'Lee' } } }, sender: { name: 'Lee', type: 'contact' }, account: { id: 2 } });
+    await ws.run("UPDATE tickets SET status = 'solved' WHERE workspace_id = ?1 AND id = ?2", t.id);
+    expect((await post(token, evt('ok', { reopen: false }))).json).toMatchObject({ action: 'appended', status: 'solved' });
+    expect((await ticketByNumber(ws, c.json.ticket))!.status).toBe('solved');
+    expect((await rows("SELECT 1 FROM messages WHERE ticket_id = ?1 AND body_text = 'ok'", t.id)).length).toBe(1);
+    expect((await post(token, evt('it is still empty'))).json).toMatchObject({ action: 'appended', status: 'open' });
+    expect((await ticketByNumber(ws, c.json.ticket))!.status).toBe('open');
+  });
 });

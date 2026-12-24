@@ -589,6 +589,8 @@ export interface AddMessageInput {
   attachments?: FileInput[];
   /** Skip emailing the requester (e.g. replies imported from Chatwoot). */
   silent?: boolean;
+  /** A requester's message that needs no action ("ok, thanks"): don't reopen the ticket for it. */
+  keepStatus?: boolean;
 }
 
 export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, input: AddMessageInput): Promise<{ message: MessageRow; ticket: TicketRow }> {
@@ -613,7 +615,7 @@ export async function addMessage(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket
   if (isAgentReply && !ticket.first_responded_at) updated.first_responded_at = t;
   if (isAgentReply && ticket.status === 'new') updated.status = 'open';
   // A customer writing back reopens whatever state the ticket was parked in.
-  if (input.authorType === 'contact' && ticket.status !== 'new' && ticket.status !== 'open') {
+  if (input.authorType === 'contact' && !input.keepStatus && ticket.status !== 'new' && ticket.status !== 'open') {
     updated.status = 'open';
     updated.solved_at = null;
   }

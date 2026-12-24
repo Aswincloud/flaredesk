@@ -126,6 +126,8 @@ Any JSON object **without** an `event` field:
 | `body` | Message: the first message on create, otherwise appended as a requester message. The requester sees it in the portal, so keep agent-only text out of it. |
 | `note` | Internal note added **on create only** (a bot's summary, links for agents). Never shown to the requester. |
 | `append_only` | `true` (also accepted on Chatwoot event payloads): only add to the conversation's open ticket; never create one (returns `ignored`). For callers that mirror a conversation they believe is ticketed. |
+| `lookup` | `true`: read-only. Returns the conversation's latest ticket and its `status`, closed ones included, or `ignored` if it never had one. Writes nothing, whatever else is sent. Add `portal_link` for a link. |
+| `reopen` | `false` (also accepted on Chatwoot event payloads): add the message without reopening a solved, pending or on-hold ticket. For messages that ask for nothing ("ok, thanks"). |
 | `conversation_id`, `account_id` | Conversation reference (see below) |
 | `conversation_url` | Link back to the conversation |
 | `priority` | `low`, `normal`, `high` or `urgent`. Used **on create only**, and the SLA due times are computed for it. Any other value is ignored (the ticket gets `normal`); it is never an error. |
