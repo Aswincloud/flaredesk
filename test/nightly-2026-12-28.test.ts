@@ -213,3 +213,20 @@ describe('rule validation only accepts real condition and action names', () => {
     expect(typeof validateRule({ name: 'x', event: 'created', conditions: [{ field: 'subject_contains', value: 'y' }], actions: action }, ctx)).toBe('object');
   });
 });
+
+describe('web form keeps custom fields when it asks to try again later', () => {
+  it('re-renders the public fields with what was typed on the rate-limit page', async () => {
+    const w = await makeWorkspace();
+    expect((await w.browser.post('/settings/fields', { label: 'Order reference', type: 'text', public: '1' })).status).toBe(303);
+    const field = (await env.DB.prepare("SELECT id FROM custom_fields WHERE workspace_id = ?1 AND label = 'Order reference'").bind(w.workspaceId).first<{ id: string }>())!;
+    const visitor = new Browser();
+    const form = { name: 'Vera', email: 'vera@example.org', subject: 'Where is my parcel', body: 'It has been a week.', [`field_${field.id}`]: 'ORD-<42>' };
+    let res = await visitor.post(`/w/${w.slug}/new`, form);
+    for (let i = 0; i < 5 && res.status !== 429; i++) res = await visitor.post(`/w/${w.slug}/new`, form);
+    expect(res.status).toBe(429);
+    const html = await res.text();
+    expect(html).toContain('Order reference');
+    expect(html).toContain('ORD-&lt;42&gt;');
+    expect(html).toContain('It has been a week.');
+  });
+});
