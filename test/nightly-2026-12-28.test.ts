@@ -5,6 +5,7 @@ import type { Deps } from '../src/lib/context';
 import { runCron } from '../src/lib/cron';
 import { scoped } from '../src/lib/db';
 import { localMorning } from '../src/lib/hours';
+import { mentionedMembers, mentionHandle } from '../src/lib/notify';
 import { createPortalToken } from '../src/lib/portal';
 import { validateRule } from '../src/lib/rules';
 import { snoozeUntil } from '../src/lib/snooze';
@@ -307,5 +308,27 @@ describe('satisfaction survey', () => {
     const res = await new Browser().post(`/csat/${token}`, { comment: 'Quick & friendly' });
     expect(res.status).toBe(400);
     expect(await res.text()).toMatch(/<textarea name="comment"[^>]*>Quick &amp; friendly<\/textarea>/);
+  });
+});
+
+describe('@mentions picked from the composer list reach the teammate', () => {
+  const member = (name: string) => ({ id: name, name, email: 'someone@example.com', role: 'agent' as const });
+
+  it('builds a handle the server recognises, whatever is in the name', () => {
+    for (const name of ["Se\u00e1n O'Brien", 'Dana Demo (Billing)', 'Dr. Ada  Lovelace', 'J\u00fcrgen M\u00fcller-Schmidt', 'Li']) {
+      const handle = mentionHandle(name);
+      expect(handle).toMatch(/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u);
+      // What the composer inserts: "@handle " in running text.
+      expect(mentionedMembers(`Can you look, @${handle} ? Thanks`, [member(name), member('Somebody Else')]).map((m) => m.name)).toEqual([name]);
+    }
+    expect(mentionHandle('Dana Demo')).toBe('dana.demo');
+  });
+
+  it('puts that handle in the ticket page for the composer', async () => {
+    const w = await makeWorkspace();
+    await env.DB.prepare("UPDATE users SET name = 'Se\u00e1n O''Brien' WHERE workspace_id = ?1 AND id = ?2").bind(w.workspaceId, w.userId).run();
+    const n = await newTicket(w);
+    const html = await (await w.browser.get(`/tickets/${n}`)).text();
+    expect(html).toContain('&quot;h&quot;:&quot;se\u00e1n.obrien&quot;');
   });
 });

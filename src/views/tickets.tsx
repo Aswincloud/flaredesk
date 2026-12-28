@@ -14,6 +14,7 @@ import { SNOOZE_PRESETS } from '../lib/snooze';
 import type { ScheduledRow } from '../lib/scheduled';
 import { fmtMinutes, type TimeEntry } from '../lib/timetrack';
 import { assignable, isAdmin, isCollaborator } from '../lib/context';
+import { mentionHandle } from '../lib/notify';
 import { splitQuoted } from '../lib/quotes';
 import { textToHtml } from '../lib/text';
 
@@ -830,7 +831,7 @@ export function TicketPage(p: TicketPageProps) {
                 required
                 placeholder={p.macros && p.macros.length ? 'Write a reply… (r = reply, n = note, / = macro)' : 'Write a reply… (r = reply, n = note)'}
                 id="body"
-                data-mentions={JSON.stringify(p.members.map((m) => ({ n: m.name, h: m.name.trim().toLowerCase().replace(/\s+/g, '.') })))}
+                data-mentions={JSON.stringify(p.members.map((m) => ({ n: m.name, h: mentionHandle(m.name) })))}
               >{p.draft?.body ?? ''}</textarea>
               <ul id="mention-list" class="mention-list" role="listbox" aria-label="Mention a teammate" hidden></ul>
             </label>
