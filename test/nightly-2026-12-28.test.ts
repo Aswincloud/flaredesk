@@ -6,6 +6,8 @@ import { runCron } from '../src/lib/cron';
 import { scoped } from '../src/lib/db';
 import { localMorning } from '../src/lib/hours';
 import { mentionedMembers, mentionHandle } from '../src/lib/notify';
+import { createOrg } from '../src/lib/orgs';
+import { blockRefusal, isBlocked } from '../src/lib/blocklist';
 import { createPortalToken } from '../src/lib/portal';
 import { validateRule } from '../src/lib/rules';
 import { snoozeUntil } from '../src/lib/snooze';
@@ -330,5 +332,47 @@ describe('@mentions picked from the composer list reach the teammate', () => {
     const n = await newTicket(w);
     const html = await (await w.browser.get(`/tickets/${n}`)).text();
     expect(html).toContain('&quot;h&quot;:&quot;se\u00e1n.obrien&quot;');
+  });
+});
+
+describe('long email domains (D1 refuses LIKE patterns over 50 bytes)', () => {
+  const longDomain = 'customer-success.a-rather-long-company-name-international.example';
+
+  it('creates an organization for a long domain and links its existing contacts', async () => {
+    expect(longDomain.length).toBeGreaterThan(50);
+    const w = await makeWorkspace();
+    await newTicket(w, { email: `amy@${longDomain}` });
+    await newTicket(w, { email: `amy@not-${longDomain}` });
+    const res = await w.browser.post('/contacts/orgs', { name: 'Long Name International', domain: longDomain });
+    expect(res.status).toBeLessThan(400);
+    const linked = await env.DB.prepare('SELECT c.email FROM contacts c JOIN organizations o ON o.workspace_id = c.workspace_id AND o.id = c.organization_id WHERE c.workspace_id = ?1').bind(w.workspaceId).all<{ email: string }>();
+    expect(linked.results.map((r) => r.email)).toEqual([`amy@${longDomain}`]);
+    // Short domains behave as before.
+    const ws = scoped(env.DB, w.workspaceId);
+    await newTicket(w, { email: 'bob@short.example' });
+    expect(typeof (await createOrg(ws, 'Short', 'short.example', null))).toBe('object');
+    expect((await env.DB.prepare("SELECT organization_id AS o FROM contacts WHERE workspace_id = ?1 AND email = 'bob@short.example'").bind(w.workspaceId).first<{ o: string | null }>())!.o).not.toBeNull();
+  });
+
+  it('lets an admin delete spam and block its long sender domain', async () => {
+    const w = await makeWorkspace();
+    const spamDomain = 'mail.cheap-pills-and-watches-best-prices-online-today.example';
+    const n = await newTicket(w, { email: `promo@${spamDomain}` });
+    const res = await w.browser.post(`/tickets/${n}/spam`, { block: 'domain' });
+    expect(res.status).toBe(303);
+    const ws = scoped(env.DB, w.workspaceId);
+    expect(await isBlocked(ws, `other@${spamDomain}`)).toBe(true);
+  });
+
+  it('still refuses to block a domain or address a teammate is on', async () => {
+    const w = await makeWorkspace();
+    const ws = scoped(env.DB, w.workspaceId);
+    await env.DB.prepare('UPDATE users SET email = ?3 WHERE workspace_id = ?1 AND id = ?2').bind(w.workspaceId, w.userId, `owner@${longDomain}`).run();
+    expect(await blockRefusal(ws, `@${longDomain}`)).toBe('That would block a member of your team.');
+    expect(await blockRefusal(ws, `owner@${longDomain}`)).toBe('That would block a member of your team.');
+    expect(await blockRefusal(ws, `@sub.${longDomain}`)).toBeNull();
+    expect(await blockRefusal(ws, `@x${longDomain}`)).toBeNull();
+    expect(await blockRefusal(ws, `someone.else@${longDomain}`)).toBeNull();
+    expect(await blockRefusal(ws, '@gmail.com')).toContain('shared mail provider');
   });
 });

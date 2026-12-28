@@ -40,7 +40,8 @@ export async function createOrg(ws: Scoped, name: string, domain: string | null,
   await ws.batch([
     ws.prepare('INSERT INTO organizations (workspace_id, id, name, domain, notes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)', org.id, org.name, org.domain, org.notes, org.created_at),
     ...(domain
-      ? [ws.prepare("UPDATE contacts SET organization_id = ?2 WHERE workspace_id = ?1 AND organization_id IS NULL AND email LIKE ?3", org.id, `%@${domain}`)]
+      ? // Suffix match without LIKE: D1 refuses LIKE patterns over 50 bytes, which a long company domain exceeds.
+        [ws.prepare('UPDATE contacts SET organization_id = ?2 WHERE workspace_id = ?1 AND organization_id IS NULL AND substr(email, -length(?3)) = ?3', org.id, `@${domain}`)]
       : []),
   ]);
   return org;
