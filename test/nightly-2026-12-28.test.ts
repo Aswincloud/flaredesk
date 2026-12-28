@@ -394,6 +394,10 @@ describe('import does not turn names into email addresses', () => {
     fd.set('file', new File([JSON.stringify(doc)], 'export.json', { type: 'application/json' }));
     const res = await w.browser.fetch('/settings/data/import', { method: 'POST', body: fd });
     expect(res.status).toBeLessThan(400);
+    // The summary says so, instead of leaving a wrong column unnoticed.
+    const summary = await res.text();
+    expect(summary).toContain('Imported 2 tickets');
+    expect(summary).toContain('1 ticket has no requester');
     const contacts = await env.DB.prepare('SELECT email, name FROM contacts WHERE workspace_id = ?1').bind(w.workspaceId).all();
     expect(contacts.results).toEqual([{ email: 'real.person@example.org', name: 'Real Person' }]);
     const tickets = await env.DB.prepare('SELECT t.subject, c.email FROM tickets t LEFT JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id WHERE t.workspace_id = ?1 ORDER BY t.subject')
@@ -407,5 +411,23 @@ describe('import does not turn names into email addresses', () => {
     const n = (await env.DB.prepare("SELECT number FROM tickets WHERE workspace_id = ?1 AND subject = 'From a name'").bind(w.workspaceId).first<{ number: number }>())!.number;
     expect((await w.browser.get(`/tickets/${n}`)).status).toBe(200);
     expect((await w.browser.get('/tickets?status=all')).status).toBe(200);
+  });
+});
+
+describe('import summary', () => {
+  it('says nothing about requesters when every address is fine, and counts a CSV column of names', async () => {
+    const w = await makeWorkspace();
+    const send = async (name: string, type: string, content: string) => {
+      const fd = new FormData();
+      fd.set('_csrf', w.browser.csrf);
+      fd.set('file', new File([content], name, { type }));
+      return (await w.browser.fetch('/settings/data/import', { method: 'POST', body: fd })).text();
+    };
+    const good = await send('ok.csv', 'text/csv', 'subject,email,body\nHello,ann@example.org,Hi there\nNo address,,Left blank\n');
+    expect(good).toContain('Imported 2 tickets');
+    expect(good).not.toContain('no requester');
+    const names = await send('names.csv', 'text/csv', 'subject,requester,body\nOne,Ann Example,a\nTwo,Bob Example,b\n');
+    expect(names).toContain('Imported 2 tickets');
+    expect(names).toContain('2 tickets have no requester');
   });
 });

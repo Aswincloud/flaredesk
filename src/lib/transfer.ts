@@ -135,6 +135,8 @@ export interface ImportResult {
   contacts: number;
   macros: number;
   articles: number;
+  /** Tickets whose requester value was not an email address; imported without a requester. */
+  noRequester: number;
 }
 
 const s = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -146,7 +148,7 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
   if (d['format'] !== EXPORT_FORMAT || d['version'] !== 1) return `Not a ${EXPORT_FORMAT} v1 file.`;
   const tickets = Array.isArray(d['tickets']) ? (d['tickets'] as Record<string, unknown>[]) : [];
   if (tickets.length > MAX_IMPORT_TICKETS) return `At most ${MAX_IMPORT_TICKETS} tickets per import; split the file.`;
-  const result: ImportResult = { tickets: 0, messages: 0, contacts: 0, macros: 0, articles: 0 };
+  const result: ImportResult = { tickets: 0, messages: 0, contacts: 0, macros: 0, articles: 0, noRequester: 0 };
 
   const users = await ws.all<{ id: string; email: string }>('SELECT id, email FROM users WHERE workspace_id = ?1');
   const userByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u.id]));
@@ -208,6 +210,7 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
     const channel = ['email', 'web', 'api', 'chatwoot'].includes(t['channel'] as string) ? (t['channel'] as string) : 'api';
     const requester = importedEmail(t['requester_email']);
     const contact = requester ? await upsertContact(ws, { email: requester }) : null;
+    if (!requester && s(t['requester_email'], 320).trim()) result.noRequester++;
     const assigneeUser = userByEmail.get(s(t['assignee_email'], 320).toLowerCase()) ?? null;
     const assignee = assigneeUser && !collaborators.has(assigneeUser) ? assigneeUser : null;
     const groupId = groupByName.get(s(t['group'], 60)) ?? null;
