@@ -316,7 +316,7 @@ function publicThread(p: PortalCtx, t: TicketRow) {
   ]);
 }
 
-async function renderPortalTicket(c: AppContext, p: PortalCtx, t: TicketRow, extra: { error?: string; notice?: string } = {}, status = 200) {
+async function renderPortalTicket(c: AppContext, p: PortalCtx, t: TicketRow, extra: { error?: string; notice?: string; draft?: string } = {}, status = 200) {
   const [[messages, attachments], survey] = await Promise.all([
     publicThread(p, t),
     p.ws.first<{ rating: string | null }>('SELECT rating FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
@@ -369,9 +369,10 @@ publicRoutes.post('/p/:token/t/:n/reply', async (c) => {
   const body = str(b['body']);
   const files = await filesFrom(b['files']);
   if (!body) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_empty') }, 400);
-  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 }) }, 400);
+  // A refused reply is handed back in the form: retyping it is how customers give up.
+  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 }), draft: body }, 400);
   if (!(await rateLimit(c.env.DB, p.w.id, `portal-reply:${p.tok.contact_id}`, 20, 10 * 60 * 1000))) {
-    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_rate') }, 429);
+    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_rate'), draft: body }, 429);
   }
   const contact = await getContact(p.ws, t.contact_id);
   // Blocking a sender drops their mail and web forms; a portal link they

@@ -60,6 +60,33 @@ export function localDate(ms: number, tz: string): string {
   return f.format(new Date(ms));
 }
 
+const wallFmt = new Map<string, Intl.DateTimeFormat>();
+/** The wall-clock reading of an instant in a time zone, as if that reading were UTC. */
+function wallClockAsUtc(ms: number, tz: string): number {
+  let f = wallFmt.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    wallFmt.set(tz, f);
+  }
+  const parts = f.formatToParts(new Date(ms));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
+  return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+}
+
+/**
+ * The instant at which clocks in `tz` read `hour`:00, `days` calendar days
+ * after the local date of `from`. Around a DST change the result can be an
+ * hour off the wall time, which is fine for "tomorrow morning".
+ */
+export function localMorning(from: number, days: number, hour: number, tz: string): number {
+  const wall = new Date(wallClockAsUtc(from, tz));
+  const target = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days, hour);
+  // Two passes: the zone's offset at the first guess may differ from the one at the answer.
+  let guess = target;
+  for (let i = 0; i < 2; i++) guess -= wallClockAsUtc(guess, tz) - target;
+  return guess;
+}
+
 /**
  * Adds `minutes` of open time to `start`. Walks window by window, so cost is
  * proportional to the number of days spanned, not minutes. DST transitions

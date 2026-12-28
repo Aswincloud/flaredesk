@@ -1,0 +1,215 @@
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { handleInbound } from '../src/channels/email';
+import type { Deps } from '../src/lib/context';
+import { runCron } from '../src/lib/cron';
+import { scoped } from '../src/lib/db';
+import { localMorning } from '../src/lib/hours';
+import { createPortalToken } from '../src/lib/portal';
+import { validateRule } from '../src/lib/rules';
+import { snoozeUntil } from '../src/lib/snooze';
+import { MAX_ATTACHMENT_BYTES } from '../src/lib/tickets';
+import { Browser, makeWorkspace, uniq, type TestWorkspace } from './helpers';
+
+// Nightly review 2026-12-28: one block per fix; each test fails on the previous code.
+
+const deps: Deps = { env, waitUntil: (p) => void p.catch(() => {}), origin: 'https://desk.test' };
+
+const tooBig = () => new File([new Uint8Array(MAX_ATTACHMENT_BYTES + 1)], 'huge.bin', { type: 'application/octet-stream' });
+
+async function newTicket(w: TestWorkspace, fields: Record<string, string> = {}): Promise<number> {
+  const res = await w.browser.post('/tickets/new', { email: 'customer@example.org', subject: 'Printer on fire', body: 'Help', priority: 'normal', ...fields });
+  return Number(res.headers.get('Location')!.split('/').pop());
+}
+
+const ticketRow = (w: TestWorkspace, n: number) =>
+  env.DB.prepare('SELECT id, status, contact_id, snoozed_until, resolution_due_at FROM tickets WHERE workspace_id = ?1 AND number = ?2')
+    .bind(w.workspaceId, n)
+    .first<{ id: string; status: string; contact_id: string; snoozed_until: number | null; resolution_due_at: number | null }>();
+
+describe('a refused message is handed back instead of lost', () => {
+  it('keeps the agent’s text and note mode when an attachment is too large', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w);
+    const res = await w.browser.post(`/tickets/${n}/messages`, { kind: 'note', body: 'A long & careful <answer>', files: tooBig() });
+    expect(res.status).toBe(400);
+    const html = await res.text();
+    expect(html).toContain('Attachments are limited to 10 MB each.');
+    // Escaped, inside the composer's textarea, with "Internal note" still selected.
+    expect(html).toMatch(/<textarea[^>]*id="body"[^>]*>A long &amp; careful &lt;answer&gt;<\/textarea>/);
+    expect(html).toMatch(/<input[^>]*value="note"[^>]*checked[^>]*id="kind-note"/);
+    expect(html).not.toMatch(/<input[^>]*value="reply"[^>]*checked[^>]*id="kind-reply"/);
+    // Nothing was stored.
+    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE workspace_id = ?1').bind(w.workspaceId).first<{ n: number }>();
+    expect(count!.n).toBe(1);
+  });
+
+  it('keeps the text when "send later" is combined with a file', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w);
+    const res = await w.browser.post(`/tickets/${n}/messages`, { kind: 'reply', body: 'See you tomorrow', later: '1d', files: new File(['x'], 'a.txt', { type: 'text/plain' }) });
+    expect(res.status).toBe(400);
+    const html = await res.text();
+    expect(html).toMatch(/<textarea[^>]*id="body"[^>]*>See you tomorrow<\/textarea>/);
+    expect(html).toMatch(/<input[^>]*value="reply"[^>]*checked[^>]*id="kind-reply"/);
+  });
+
+  it('an ordinary ticket page still starts with an empty composer on "Public reply"', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w);
+    const html = await (await w.browser.get(`/tickets/${n}`)).text();
+    expect(html).toMatch(/<textarea[^>]*id="body"[^>]*><\/textarea>/);
+    expect(html).toMatch(/<input[^>]*value="reply"[^>]*checked[^>]*id="kind-reply"/);
+  });
+
+  it('keeps the customer’s portal reply when an attachment is too large', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w);
+    const t = (await ticketRow(w, n))!;
+    const token = await createPortalToken(scoped(env.DB, w.workspaceId), t.contact_id);
+    const visitor = new Browser();
+    const res = await visitor.post(`/p/${token}/t/${n}/reply`, { body: 'Here is the <log> you asked for', files: tooBig() });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/<textarea name="body"[^>]*>Here is the &lt;log&gt; you asked for<\/textarea>/);
+    // And the form is empty again after a reply that went through.
+    const ok = await visitor.post(`/p/${token}/t/${n}/reply`, { body: 'Second try' });
+    expect(ok.status).toBe(303);
+    expect(await (await visitor.get(ok.headers.get('Location')!)).text()).toMatch(/<textarea name="body"[^>]*><\/textarea>/);
+  });
+});
+
+describe('out-of-office replies do not reopen tickets', () => {
+  function mail(o: { from: string; to: string; subject: string; id: string; inReplyTo?: string; headers?: string[]; body?: string }): string {
+    return [
+      `From: ${o.from}`,
+      `To: ${o.to}`,
+      `Subject: ${o.subject}`,
+      `Message-ID: <${o.id}@mail.example.org>`,
+      ...(o.inReplyTo ? [`In-Reply-To: ${o.inReplyTo}`] : []),
+      ...(o.headers ?? []),
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      o.body ?? 'hello',
+      '',
+    ].join('\r\n');
+  }
+
+  async function solvedTicket() {
+    const w = await makeWorkspace();
+    const to = `${w.slug}@example.com`;
+    const from = `${uniq('away')}@example.org`;
+    const first = uniq('first');
+    const r = await handleInbound(deps, { from, to, raw: mail({ from, to, subject: 'Invoice missing', id: first }) });
+    expect(r.action).toBe('created');
+    await w.browser.post(`/tickets/${r.ticket}/update`, { status: 'solved' });
+    expect((await ticketRow(w, r.ticket!))!.status).toBe('solved');
+    return { w, to, from, n: r.ticket!, thread: `<${first}@mail.example.org>` };
+  }
+
+  for (const [name, headers] of [
+    ['Auto-Submitted: auto-replied', ['Auto-Submitted: auto-replied']],
+    ['X-Autoreply', ['X-Autoreply: yes']],
+    ['Precedence: auto_reply', ['Precedence: auto_reply']],
+  ] as const) {
+    it(`files a vacation responder (${name}) without reopening the solved ticket`, async () => {
+      const { w, to, from, n, thread } = await solvedTicket();
+      const r = await handleInbound(deps, {
+        from,
+        to,
+        raw: mail({ from, to, subject: 'Automatic reply: Invoice missing', id: uniq('ooo'), inReplyTo: thread, headers: [...headers], body: 'I am out of the office until Monday.' }),
+      });
+      expect(r).toEqual({ action: 'appended', ticket: n });
+      const t = (await ticketRow(w, n))!;
+      expect(t.status).toBe('solved');
+      const stored = await env.DB.prepare("SELECT body_text FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 AND body_text LIKE '%out of the office%'").bind(w.workspaceId, t.id).first();
+      expect(stored).not.toBeNull();
+    });
+  }
+
+  it('leaves a snoozed ticket snoozed', async () => {
+    const { w, to, from, n, thread } = await solvedTicket();
+    await w.browser.post(`/tickets/${n}/update`, { status: 'open' });
+    await w.browser.post(`/tickets/${n}/snooze`, { preset: '4h' });
+    await handleInbound(deps, { from, to, raw: mail({ from, to, subject: 'Out of office', id: uniq('ooo'), inReplyTo: thread, headers: ['Auto-Submitted: auto-replied'] }) });
+    const t = (await ticketRow(w, n))!;
+    expect(t.status).toBe('pending');
+    expect(t.snoozed_until).toBeGreaterThan(Date.now());
+  });
+
+  it('still reopens for a person’s reply, including one relayed by a mailing list or another help desk', async () => {
+    for (const headers of [[], ['List-Id: <support.example.org>'], ['Auto-Submitted: auto-generated']]) {
+      const { w, to, from, n, thread } = await solvedTicket();
+      await handleInbound(deps, { from, to, raw: mail({ from, to, subject: 'Re: Invoice missing', id: uniq('re'), inReplyTo: thread, headers, body: 'Still missing!' }) });
+      expect((await ticketRow(w, n))!.status).toBe('open');
+    }
+  });
+});
+
+describe('SLA warning without a first-response target', () => {
+  it('warns before the resolution target even though nobody has replied yet', async () => {
+    const w = await makeWorkspace();
+    await env.DB.prepare("UPDATE sla_policies SET first_response_minutes = 0, resolution_minutes = 240 WHERE workspace_id = ?1 AND priority = 'urgent'").bind(w.workspaceId).run();
+    const n = await newTicket(w, { priority: 'urgent', assignee: w.userId });
+    const t = (await ticketRow(w, n))!;
+    expect(t.resolution_due_at).not.toBeNull();
+    const warnings = async () =>
+      (await env.DB.prepare("SELECT text FROM notifications WHERE workspace_id = ?1 AND kind = 'sla'").bind(w.workspaceId).all<{ text: string }>()).results.map((r) => r.text);
+    await runCron(deps, t.resolution_due_at! - 2 * 3600_000); // too early
+    expect(await warnings()).toEqual([]);
+    await runCron(deps, t.resolution_due_at! - 20 * 60_000);
+    expect(await warnings()).toEqual([`Resolution due in 20 min on #${n}: Printer on fire`]);
+    await runCron(deps, t.resolution_due_at! - 10 * 60_000); // same target: no repeat
+    expect(await warnings()).toHaveLength(1);
+  });
+});
+
+describe('"tomorrow" is the team’s morning, not 08:00 UTC', () => {
+  const iso = (ms: number | null) => new Date(ms!).toISOString();
+
+  it('wakes at 08:00 in the given time zone', () => {
+    const at = Date.UTC(2026, 0, 5, 15, 30); // Mon 07:30 in Los Angeles, 21:00 in Kolkata
+    expect(iso(snoozeUntil('1d', at, 'America/Los_Angeles'))).toBe('2026-01-06T16:00:00.000Z');
+    expect(iso(snoozeUntil('1w', at, 'America/Los_Angeles'))).toBe('2026-01-12T16:00:00.000Z');
+    expect(iso(snoozeUntil('3d', at, 'Asia/Kolkata'))).toBe('2026-01-08T02:30:00.000Z');
+    // Late evening in Sydney is already the next calendar day there.
+    expect(iso(snoozeUntil('1d', Date.UTC(2026, 5, 1, 13, 0), 'Australia/Sydney'))).toBe('2026-06-01T22:00:00.000Z');
+    // Hours-based presets, the UTC default and bad input are unchanged.
+    expect(snoozeUntil('4h', at, 'Asia/Kolkata')).toBe(at + 4 * 3600_000);
+    expect(iso(snoozeUntil('1d', at))).toBe('2026-01-06T08:00:00.000Z');
+    expect(iso(snoozeUntil('1d', at, 'Not/AZone'))).toBe('2026-01-06T08:00:00.000Z');
+    expect(snoozeUntil('bogus', at, 'Asia/Kolkata')).toBeNull();
+  });
+
+  it('lands on 08:00 local across a daylight-saving change', () => {
+    // US clocks go forward on 2026-03-08: Saturday is UTC-5, Sunday morning UTC-4.
+    expect(iso(localMorning(Date.UTC(2026, 2, 7, 15, 0), 1, 8, 'America/New_York'))).toBe('2026-03-08T12:00:00.000Z');
+    // And back on 2026-11-01.
+    expect(iso(localMorning(Date.UTC(2026, 9, 31, 15, 0), 1, 8, 'America/New_York'))).toBe('2026-11-01T13:00:00.000Z');
+  });
+
+  it('snoozing uses the time zone of the workspace’s business hours', async () => {
+    const w = await makeWorkspace();
+    const schedule = JSON.stringify({ tz: 'Asia/Tokyo', days: { 1: [540, 1020], 2: [540, 1020], 3: [540, 1020], 4: [540, 1020], 5: [540, 1020] } });
+    await env.DB.prepare('UPDATE workspaces SET business_hours = ?2 WHERE id = ?1').bind(w.workspaceId, schedule).run();
+    const n = await newTicket(w);
+    const before = Date.now();
+    await w.browser.post(`/tickets/${n}/snooze`, { preset: '1d' });
+    const until = (await ticketRow(w, n))!.snoozed_until!;
+    // 08:00 in Tokyo is 23:00 UTC, on whichever day is "tomorrow" there.
+    expect(new Date(until).toISOString().slice(11)).toBe('23:00:00.000Z');
+    expect(until).toBe(localMorning(before, 1, 8, 'Asia/Tokyo'));
+    expect(until - before).toBeGreaterThan(0);
+    expect(until - before).toBeLessThanOrEqual(48 * 3600_000);
+  });
+});
+
+describe('rule validation only accepts real condition and action names', () => {
+  it('refuses names inherited from Object.prototype', () => {
+    const ctx = { members: [], groups: [] };
+    const action = [{ type: 'add_tag' as const, value: 'vip' }];
+    expect(validateRule({ name: 'x', event: 'created', conditions: [{ field: 'constructor' as never, value: 'y' }], actions: action }, ctx)).toBe('Unknown condition.');
+    expect(validateRule({ name: 'x', event: 'created', conditions: [], actions: [{ type: 'toString' as never, value: 'y' }] }, ctx)).toBe('Unknown action.');
+    expect(typeof validateRule({ name: 'x', event: 'created', conditions: [{ field: 'subject_contains', value: 'y' }], actions: action }, ctx)).toBe('object');
+  });
+});

@@ -88,7 +88,10 @@ export const WARN_BEFORE = 30 * 60 * 1000;
  */
 async function warnSoonDue(deps: Deps, ws: Scoped, w: WorkspaceRow, t: number): Promise<number> {
   // Paused tickets (pending / on hold) have no running resolution target.
-  const due = `CASE WHEN first_responded_at IS NULL THEN first_response_due_at WHEN sla_paused_at IS NULL THEN resolution_due_at END`;
+  // The same target slaState() shows on the ticket: the first response while
+  // one is owed and has a target, else the resolution. (A policy may set only
+  // a resolution time; its tickets must not wait for a reply to be warned.)
+  const due = `CASE WHEN first_responded_at IS NULL AND first_response_due_at IS NOT NULL THEN first_response_due_at WHEN sla_paused_at IS NULL THEN resolution_due_at END`;
   const rows = await ws.all<TicketRow & { due: number }>(
     `SELECT *, ${due} AS due FROM tickets WHERE workspace_id = ?1 AND status NOT IN ('solved','closed') AND assignee_id IS NOT NULL
        AND (snoozed_until IS NULL OR snoozed_until <= ?2)
@@ -98,7 +101,7 @@ async function warnSoonDue(deps: Deps, ws: Scoped, w: WorkspaceRow, t: number): 
     t + WARN_BEFORE,
   );
   for (const ticket of rows) {
-    const which = ticket.first_responded_at ? 'Resolution' : 'First response';
+    const which = !ticket.first_responded_at && ticket.first_response_due_at ? 'First response' : 'Resolution';
     const mins = Math.max(1, Math.round((ticket.due - t) / 60000));
     await ws.batch([
       ws.prepare('UPDATE tickets SET sla_warned_for = ?2 WHERE workspace_id = ?1 AND id = ?3', ticket.due, ticket.id),

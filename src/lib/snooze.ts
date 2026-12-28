@@ -3,6 +3,7 @@ import type { Deps, WorkspaceRow } from './context';
 import type { Scoped } from './db';
 import { publish } from './hub';
 import { addMessage, updateTicket, type TicketRow } from './tickets';
+import { localMorning, parseSchedule, validTimeZone } from './hours';
 
 // Snooze parks a ticket as `pending` until a time; the 5-minute cron wakes it
 // (status open + a note). A requester reply or any manual status change ends
@@ -16,14 +17,24 @@ export const SNOOZE_PRESETS: Record<string, string> = {
   '1w': '1 week',
 };
 
-/** Resolves a preset to a wake-up time. Day presets wake at 08:00 UTC so tickets return at the start of a day. */
-export function snoozeUntil(preset: string, at = Date.now()): number | null {
+/**
+ * Resolves a preset to a wake-up time. Day presets wake at 08:00 so tickets
+ * return at the start of a day: the team's day when the workspace has
+ * business hours (their time zone), else 08:00 UTC.
+ */
+export function snoozeUntil(preset: string, at = Date.now(), tz = 'UTC'): number | null {
   if (preset === '4h') return at + 4 * HOUR;
   const days = preset === '1d' ? 1 : preset === '3d' ? 3 : preset === '1w' ? 7 : 0;
   if (!days) return null;
+  if (tz !== 'UTC' && validTimeZone(tz)) return localMorning(at, days, 8, tz);
   const d = new Date(at + days * 24 * HOUR);
   d.setUTCHours(8, 0, 0, 0);
   return d.getTime();
+}
+
+/** The time zone the workspace keeps its business hours in, or UTC without any. */
+export function workspaceTimeZone(w: Pick<WorkspaceRow, 'business_hours'>): string {
+  return parseSchedule(w.business_hours)?.tz ?? 'UTC';
 }
 
 export async function snoozeTicket(deps: Deps, ws: Scoped, w: WorkspaceRow, ticket: TicketRow, until: number, actor: Actor): Promise<TicketRow> {

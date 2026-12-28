@@ -554,6 +554,8 @@ export interface TicketPageProps {
   csat?: { rating: string | null; comment: string | null } | null;
   error?: string;
   notice?: string;
+  /** What the agent typed in a message the server refused, put back in the composer. */
+  draft?: { body: string; note: boolean };
 }
 
 function span(ms: number): string {
@@ -785,11 +787,11 @@ export function TicketPage(p: TicketPageProps) {
             <fieldset class="tabs" hidden={collab}>
               <legend class="sr-only">Message type</legend>
               <label>
-                <input type="radio" name="kind" value="reply" checked={!collab} disabled={collab} id="kind-reply" />
+                <input type="radio" name="kind" value="reply" checked={!collab && !p.draft?.note} disabled={collab} id="kind-reply" />
                 <Icon name="reply" size={15} /> Public reply
               </label>
               <label>
-                <input type="radio" name="kind" value="note" checked={collab} disabled={collab} id="kind-note" />
+                <input type="radio" name="kind" value="note" checked={collab || !!p.draft?.note} disabled={collab} id="kind-note" />
                 <Icon name="lock" size={14} /> Internal note
               </label>
               {p.ai ? (
@@ -829,7 +831,7 @@ export function TicketPage(p: TicketPageProps) {
                 placeholder={p.macros && p.macros.length ? 'Write a reply… (r = reply, n = note, / = macro)' : 'Write a reply… (r = reply, n = note)'}
                 id="body"
                 data-mentions={JSON.stringify(p.members.map((m) => ({ n: m.name, h: m.name.trim().toLowerCase().replace(/\s+/g, '.') })))}
-              ></textarea>
+              >{p.draft?.body ?? ''}</textarea>
               <ul id="mention-list" class="mention-list" role="listbox" aria-label="Mention a teammate" hidden></ul>
             </label>
             <div class="composer-actions">

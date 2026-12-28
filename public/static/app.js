@@ -329,7 +329,13 @@
   document.addEventListener('DOMContentLoaded', function () {
     var key = draftKey();
     var body = document.getElementById('body');
-    if (!key || !body || body.value) return;
+    if (!key || !body) return;
+    if (body.value) {
+      // The server refused the message and handed the text back: the saved
+      // copy was dropped on submit, so keep this one in case the tab closes.
+      try { localStorage.setItem(key, body.value); } catch (x) {}
+      return;
+    }
     var saved = null;
     try { saved = localStorage.getItem(key); } catch (x) {}
     if (saved) { body.value = saved; toast('Draft restored.'); }
