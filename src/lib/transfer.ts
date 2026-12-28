@@ -2,7 +2,7 @@ import type { Actor } from './audit';
 import { auditStmt } from './audit';
 import type { Scoped } from './db';
 import { newId, now } from './db';
-import { textToHtml, truncate } from './text';
+import { EMAIL_RE, normEmail, textToHtml, truncate } from './text';
 import { MAX_ENTRY_MINUTES } from './timetrack';
 import { fieldOptions, listFields, MAX_FIELDS, normalizeValue, saveFieldValues, type FieldRow } from './fields';
 import { createOrg, normDomain } from './orgs';
@@ -23,6 +23,16 @@ import {
 // API keys, webhook secrets, tokens) are never included. Import adds tickets,
 // contacts, macros and articles to the current workspace with fresh ids and
 // numbers; it never overwrites existing data.
+
+/**
+ * A requester address from an import file, or '' when it isn't one. Other
+ * tools' exports put names or ids in a "requester" column; stored as an
+ * address, every reply to that "contact" would be mail that cannot be sent.
+ */
+function importedEmail(v: unknown): string {
+  const e = typeof v === 'string' ? normEmail(v) : '';
+  return EMAIL_RE.test(e) ? e : '';
+}
 
 export const EXPORT_FORMAT = 'flaredesk-export';
 // ~4 D1 queries per ticket; bounded so one request stays inside D1's
@@ -182,8 +192,10 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
   }
   const orgByName = new Map((await ws.all<{ id: string; name: string }>('SELECT id, name FROM organizations WHERE workspace_id = ?1')).map((o) => [o.name, o.id]));
   for (const c of Array.isArray(d['contacts']) ? (d['contacts'] as Record<string, unknown>[]) : []) {
-    if (!c || typeof c !== 'object' || !s(c['email'], 320)) continue;
-    const contact = await upsertContact(ws, { email: s(c['email'], 320), name: s(c['name'], 200) || null, phone: s(c['phone'], 50) || null });
+    if (!c || typeof c !== 'object') continue;
+    const email = importedEmail(c['email']);
+    if (!email) continue;
+    const contact = await upsertContact(ws, { email, name: s(c['name'], 200) || null, phone: s(c['phone'], 50) || null });
     const orgId = orgByName.get(s(c['organization'], 100));
     if (orgId) await ws.run('UPDATE contacts SET organization_id = ?2 WHERE workspace_id = ?1 AND id = ?3 AND organization_id IS NULL', orgId, contact.id);
   }
@@ -194,7 +206,8 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
     const status = isStatus(t['status'] as string) ? (t['status'] as string) : 'open';
     const priority = isPriority(t['priority'] as string) ? (t['priority'] as string) : 'normal';
     const channel = ['email', 'web', 'api', 'chatwoot'].includes(t['channel'] as string) ? (t['channel'] as string) : 'api';
-    const contact = s(t['requester_email'], 320) ? await upsertContact(ws, { email: s(t['requester_email'], 320) }) : null;
+    const requester = importedEmail(t['requester_email']);
+    const contact = requester ? await upsertContact(ws, { email: requester }) : null;
     const assigneeUser = userByEmail.get(s(t['assignee_email'], 320).toLowerCase()) ?? null;
     const assignee = assigneeUser && !collaborators.has(assigneeUser) ? assigneeUser : null;
     const groupId = groupByName.get(s(t['group'], 60)) ?? null;

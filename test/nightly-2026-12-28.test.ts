@@ -376,3 +376,36 @@ describe('long email domains (D1 refuses LIKE patterns over 50 bytes)', () => {
     expect(await blockRefusal(ws, '@gmail.com')).toContain('shared mail provider');
   });
 });
+
+describe('import does not turn names into email addresses', () => {
+  it('skips contacts without a real address and imports their tickets without a requester', async () => {
+    const w = await makeWorkspace();
+    const doc = {
+      format: 'flaredesk-export',
+      version: 1,
+      contacts: [{ email: 'John Smith', name: 'John Smith' }, { email: ' Real.Person@Example.org ', name: 'Real Person' }],
+      tickets: [
+        { subject: 'From a name', requester_email: 'John Smith', messages: [{ author_type: 'contact', body: 'hi' }] },
+        { subject: 'From an address', requester_email: 'real.person@example.org', messages: [{ author_type: 'contact', body: 'hello' }] },
+      ],
+    };
+    const fd = new FormData();
+    fd.set('_csrf', w.browser.csrf);
+    fd.set('file', new File([JSON.stringify(doc)], 'export.json', { type: 'application/json' }));
+    const res = await w.browser.fetch('/settings/data/import', { method: 'POST', body: fd });
+    expect(res.status).toBeLessThan(400);
+    const contacts = await env.DB.prepare('SELECT email, name FROM contacts WHERE workspace_id = ?1').bind(w.workspaceId).all();
+    expect(contacts.results).toEqual([{ email: 'real.person@example.org', name: 'Real Person' }]);
+    const tickets = await env.DB.prepare('SELECT t.subject, c.email FROM tickets t LEFT JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id WHERE t.workspace_id = ?1 ORDER BY t.subject')
+      .bind(w.workspaceId)
+      .all();
+    expect(tickets.results).toEqual([
+      { subject: 'From a name', email: null },
+      { subject: 'From an address', email: 'real.person@example.org' },
+    ]);
+    // A ticket without a requester still opens, and so does the list.
+    const n = (await env.DB.prepare("SELECT number FROM tickets WHERE workspace_id = ?1 AND subject = 'From a name'").bind(w.workspaceId).first<{ number: number }>())!.number;
+    expect((await w.browser.get(`/tickets/${n}`)).status).toBe(200);
+    expect((await w.browser.get('/tickets?status=all')).status).toBe(200);
+  });
+});
