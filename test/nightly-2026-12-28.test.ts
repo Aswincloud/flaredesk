@@ -230,3 +230,82 @@ describe('web form keeps custom fields when it asks to try again later', () => {
     expect(html).toContain('It has been a week.');
   });
 });
+
+describe('merging a ticket takes the team\u2019s work on it along', () => {
+  const count = async (sql: string, ...p: unknown[]) => (await env.DB.prepare(sql).bind(...p).first<{ n: number }>())!.n;
+
+  it('moves followers, logged time, CCs and scheduled messages to the surviving ticket (same requester)', async () => {
+    const w = await makeWorkspace();
+    const a = await newTicket(w, { subject: 'Duplicate' });
+    const b = await newTicket(w, { subject: 'Original' });
+    await w.browser.post(`/tickets/${a}/follow`, { follow: '1' });
+    await w.browser.post(`/tickets/${a}/time`, { duration: '45m', note: 'Call' });
+    await w.browser.post(`/tickets/${a}/ccs`, { email: 'boss@example.org' });
+    await w.browser.post(`/tickets/${a}/messages`, { kind: 'reply', body: 'Scheduled answer', later: '1d' });
+    await w.browser.post(`/tickets/${a}/messages`, { kind: 'note', body: 'Scheduled note', later: '1d' });
+    const [ta, tb] = [(await ticketRow(w, a))!, (await ticketRow(w, b))!];
+
+    expect((await w.browser.post(`/tickets/${a}/merge`, { into: String(b) })).status).toBe(303);
+    expect(await count('SELECT COUNT(*) AS n FROM ticket_followers WHERE workspace_id = ?1 AND ticket_id = ?2 AND user_id = ?3', w.workspaceId, tb.id, w.userId)).toBe(1);
+    expect(await count('SELECT COALESCE(SUM(minutes), 0) AS n FROM time_entries WHERE workspace_id = ?1 AND ticket_id = ?2', w.workspaceId, tb.id)).toBe(45);
+    expect(await count("SELECT COUNT(*) AS n FROM ticket_ccs WHERE workspace_id = ?1 AND ticket_id = ?2 AND email = 'boss@example.org'", w.workspaceId, tb.id)).toBe(1);
+    expect(await count('SELECT COUNT(*) AS n FROM scheduled_messages WHERE workspace_id = ?1 AND ticket_id = ?2', w.workspaceId, tb.id)).toBe(2);
+    expect(await count('SELECT COUNT(*) AS n FROM scheduled_messages WHERE workspace_id = ?1 AND ticket_id = ?2', w.workspaceId, ta.id)).toBe(0);
+
+    // And the scheduled reply really goes out, from the surviving ticket.
+    await runCron(deps, Date.now() + 2 * 86400_000);
+    const sent = await env.DB.prepare("SELECT ticket_id, public FROM messages WHERE workspace_id = ?1 AND body_text LIKE 'Scheduled answer%'").bind(w.workspaceId).first<{ ticket_id: string; public: number }>();
+    expect(sent).toEqual({ ticket_id: tb.id, public: 1 });
+  });
+
+  it('with another requester: no CCs, the scheduled reply is kept as a note instead of sent or lost', async () => {
+    const w = await makeWorkspace();
+    const a = await newTicket(w, { subject: 'Theirs', email: 'someone.else@example.org' });
+    const b = await newTicket(w, { subject: 'Ours' });
+    await w.browser.post(`/tickets/${a}/ccs`, { email: 'their.boss@example.org' });
+    await w.browser.post(`/tickets/${a}/messages`, { kind: 'reply', body: 'Only for someone else', later: '1d' });
+    await w.browser.post(`/tickets/${a}/messages`, { kind: 'note', body: 'Team reminder', later: '1d' });
+    const tb = (await ticketRow(w, b))!;
+
+    expect((await w.browser.post(`/tickets/${a}/merge`, { into: String(b) })).status).toBe(303);
+    expect(await count('SELECT COUNT(*) AS n FROM ticket_ccs WHERE workspace_id = ?1 AND ticket_id = ?2', w.workspaceId, tb.id)).toBe(0);
+    // The internal note still waits; the customer reply is no longer queued anywhere.
+    const queued = await env.DB.prepare('SELECT ticket_id, body FROM scheduled_messages WHERE workspace_id = ?1').bind(w.workspaceId).all<{ ticket_id: string; body: string }>();
+    expect(queued.results).toEqual([{ ticket_id: tb.id, body: 'Team reminder' }]);
+    const kept = await env.DB.prepare("SELECT ticket_id, public, author_type FROM messages WHERE workspace_id = ?1 AND instr(body_text, 'cancelled by the merge') > 0 AND instr(body_text, 'Only for someone else') > 0").bind(w.workspaceId).first();
+    expect(kept).toEqual({ ticket_id: tb.id, public: 0, author_type: 'system' });
+    await runCron(deps, Date.now() + 2 * 86400_000);
+    expect(await count("SELECT COUNT(*) AS n FROM outbox WHERE workspace_id = ?1 AND body_text LIKE '%Only for someone else%'", w.workspaceId)).toBe(0);
+  });
+});
+
+describe('a scheduled message on a ticket that was closed meanwhile', () => {
+  it('is not sent, but its text stays on the ticket and the author is told', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w);
+    await w.browser.post(`/tickets/${n}/messages`, { kind: 'reply', body: 'See you next week', later: '1d' });
+    await w.browser.post(`/tickets/${n}/update`, { status: 'closed' });
+    await runCron(deps, Date.now() + 2 * 86400_000);
+    const t = (await ticketRow(w, n))!;
+    expect(t.status).toBe('closed');
+    const note = await env.DB.prepare("SELECT public, author_type FROM messages WHERE workspace_id = ?1 AND ticket_id = ?2 AND instr(body_text, 'not sent because the ticket is closed') > 0 AND instr(body_text, 'See you next week') > 0").bind(w.workspaceId, t.id).first();
+    expect(note).toEqual({ public: 0, author_type: 'system' });
+    const told = await env.DB.prepare("SELECT text FROM notifications WHERE workspace_id = ?1 AND user_id = ?2 AND text LIKE 'Your scheduled reply%'").bind(w.workspaceId, w.userId).first<{ text: string }>();
+    expect(told!.text).toBe(`Your scheduled reply on #${n} was not sent: the ticket is closed.`);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM outbox WHERE workspace_id = ?1 AND body_text LIKE '%See you next week%'").bind(w.workspaceId).first<{ n: number }>())!.n).toBe(0);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM scheduled_messages WHERE workspace_id = ?1').bind(w.workspaceId).first<{ n: number }>())!.n).toBe(0);
+  });
+});
+
+describe('satisfaction survey', () => {
+  it('keeps the comment when the form comes back asking for a rating', async () => {
+    const w = await makeWorkspace();
+    const n = await newTicket(w, { email: 'rater@example.org' });
+    await w.browser.post(`/tickets/${n}/messages`, { body: 'Fixed it!', kind: 'reply', status: 'solved' });
+    const mail = await env.DB.prepare("SELECT body_text FROM outbox WHERE workspace_id = ?1 AND to_addr = 'rater@example.org' AND instr(body_text, '/csat/') > 0").bind(w.workspaceId).first<{ body_text: string }>();
+    const token = mail!.body_text.split('/csat/')[1]!.split('?')[0]!;
+    const res = await new Browser().post(`/csat/${token}`, { comment: 'Quick & friendly' });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/<textarea name="comment"[^>]*>Quick &amp; friendly<\/textarea>/);
+  });
+});
