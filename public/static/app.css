@@ -305,11 +305,14 @@ a.badge:hover { border-color: var(--border-strong); background: var(--surface-2)
 .count { display: inline-flex; align-items: center; justify-content: center; min-width: 1.25rem; padding: 0 0.35rem; height: 1.125rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
 
 /* Avatars: initials on a colour picked by a hash of the name. */
-.avatar { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; font-size: 0.625rem; font-weight: 650; letter-spacing: 0.02em; color: #fff; background: var(--accent); flex: none; margin-right: var(--s-2); vertical-align: middle; text-decoration: none; user-select: none; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; font-size: 0.625rem; font-weight: 650; letter-spacing: 0.02em; color: var(--accent-text); background: var(--accent); flex: none; margin-right: var(--s-2); vertical-align: middle; text-decoration: none; user-select: none; }
 .avatar.lg { width: 2rem; height: 2rem; font-size: var(--fs-xs); }
-.avatar.away { background: var(--muted); }
-.av-0 { background: #2563eb; } .av-1 { background: #0f8a5f; } .av-2 { background: #b45309; } .av-3 { background: #7c3aed; }
+/* Initials stay readable (4.5:1) on every background: the accent has its own
+   text colour per theme, the fixed palette is dark enough for white. */
+.av-0 { background: #2563eb; } .av-1 { background: #0d8259; } .av-2 { background: #b45309; } .av-3 { background: #7c3aed; }
 .av-4 { background: #be123c; } .av-5 { background: #0e7490; } .av-6 { background: #4d7c0f; } .av-7 { background: #a21caf; }
+.av-0, .av-1, .av-2, .av-3, .av-4, .av-5, .av-6, .av-7 { color: #fff; }
+.avatar.away { background: var(--muted); color: var(--surface); }
 .who { display: inline-flex; align-items: center; min-width: 0; }
 .who > span:last-child, .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -679,6 +682,7 @@ a.stat-link:hover { border-color: var(--border-strong); box-shadow: var(--shadow
 .chart details > summary, .card > details > summary { color: var(--muted); }
 .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--s-4); align-items: start; }
 .report-grid .card { overflow-x: auto; margin: 0; }
+[data-scroll-region]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .report-grid + .card, .report-grid + .report-grid { margin-top: var(--s-4); }
 /* Heatmap: one hue, five steps light to dark; empty cells neutral. */
 .heat { display: block; width: 100%; max-width: 47.5rem; height: auto; }

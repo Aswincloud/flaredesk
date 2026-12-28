@@ -354,6 +354,36 @@
     if (form && e.target.value.trim()) { e.preventDefault(); form.requestSubmit(document.getElementById('send-btn')); }
   });
 
+  // Wide tables and report cards scroll sideways on small screens. A scroll
+  // area with nothing focusable inside can't be reached from the keyboard, so
+  // it becomes a labelled, focusable region for as long as it overflows.
+  function scrollRegions() {
+    document.querySelectorAll('.report-grid .card, table.list').forEach(function (el) {
+      var overflows = el.scrollWidth > el.clientWidth + 1;
+      var marked = el.hasAttribute('data-scroll-region');
+      if (overflows && !marked && !el.querySelector('a[href], button, input, select, textarea, [tabindex]')) {
+        el.setAttribute('data-scroll-region', '');
+        el.setAttribute('tabindex', '0');
+        // A table keeps its own role (and rows/columns for screen readers);
+        // a plain container is announced as a named region.
+        if (el.tagName !== 'TABLE') {
+          var heading = el.querySelector('h2, h3');
+          el.setAttribute('role', 'region');
+          el.setAttribute('aria-label', ((heading && heading.textContent.trim()) || 'Report') + ' (scrolls sideways)');
+        }
+      } else if (!overflows && marked) {
+        ['data-scroll-region', 'tabindex'].concat(el.tagName !== 'TABLE' ? ['role', 'aria-label'] : []).forEach(function (a) { el.removeAttribute(a); });
+      }
+    });
+  }
+  var scrollTimer = null;
+  document.addEventListener('DOMContentLoaded', scrollRegions);
+  document.addEventListener('htmx:afterSettle', scrollRegions);
+  window.addEventListener('resize', function () {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(scrollRegions, 150);
+  });
+
   // <select data-autosubmit> submits its form on change (CSP forbids inline handlers).
   document.addEventListener('change', function (e) {
     var el = e.target;
