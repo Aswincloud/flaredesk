@@ -431,3 +431,75 @@ describe('import summary', () => {
     expect(names).toContain('2 tickets have no requester');
   });
 });
+
+describe('workspace import: contacts', () => {
+  /** D1 wrapper that counts round trips (each query or batch is one). */
+  function counting(db: D1Database) {
+    const raw = new WeakMap<object, D1PreparedStatement>();
+    const out = { trips: 0, db: null as unknown as D1Database };
+    const wrap = (st: D1PreparedStatement): D1PreparedStatement => {
+      const p = new Proxy(st, {
+        get(t, k) {
+          if (k === 'bind') return (...a: unknown[]) => wrap(t.bind(...a));
+          const v = (t as unknown as Record<string | symbol, unknown>)[k];
+          if (typeof v !== 'function') return v;
+          return (...a: unknown[]) => {
+            if (k === 'first' || k === 'all' || k === 'run') out.trips++;
+            return (v as (...x: unknown[]) => unknown).apply(t, a);
+          };
+        },
+      });
+      raw.set(p, st);
+      return p;
+    };
+    out.db = {
+      prepare: (sql: string) => wrap(db.prepare(sql)),
+      batch: (stmts: D1PreparedStatement[]) => {
+        out.trips++;
+        return db.batch(stmts.map((x) => raw.get(x) ?? x));
+      },
+    } as unknown as D1Database;
+    return out;
+  }
+
+  it('imports a 400-person address book in a handful of queries, filling blanks only', async () => {
+    const { importWorkspace } = await import('../src/lib/transfer');
+    const { Scoped } = await import('../src/lib/db');
+    const w = await makeWorkspace();
+    // Someone the desk already knows, with a name an agent corrected and no phone.
+    await w.browser.post('/tickets/new', { email: 'p7@acme.example', name: 'Corrected Name', subject: 'Hi', body: 'x', priority: 'normal' });
+    const contacts = Array.from({ length: 400 }, (_, i) => ({
+      email: i % 2 ? `P${i}@Acme.example` : `p${i}@gmail.com`,
+      name: `Person ${i}`,
+      phone: `555-${i}`,
+      organization: i === 0 ? 'Friends' : null,
+    }));
+    contacts.push({ email: 'p3@acme.example', name: 'Duplicate row', phone: '', organization: null }, { email: 'Not An Address', name: 'x', phone: '', organization: null });
+    const doc = {
+      format: 'flaredesk-export',
+      version: 1,
+      organizations: [{ name: 'Acme', domain: 'acme.example' }, { name: 'Friends' }],
+      contacts,
+      tickets: [],
+    };
+    const c = counting(env.DB);
+    const r = await importWorkspace(new Scoped(c.db, w.workspaceId), doc, { type: 'agent', id: w.userId, name: 'Owner' });
+    expect(r).toMatchObject({ contacts: 399 });
+    // Was ~3 queries per contact, which a real address book takes past D1's per-request limit.
+    expect(c.trips).toBeLessThan(40);
+
+    const row = (email: string) =>
+      env.DB.prepare(
+        'SELECT c.name, c.phone, o.name AS org FROM contacts c LEFT JOIN organizations o ON o.id = c.organization_id WHERE c.workspace_id = ?1 AND c.email = ?2',
+      )
+        .bind(w.workspaceId, email)
+        .first();
+    expect(await row('p7@acme.example')).toEqual({ name: 'Corrected Name', phone: '555-7', org: 'Acme' });
+    expect(await row('p3@acme.example')).toEqual({ name: 'Person 3', phone: '555-3', org: 'Acme' });
+    expect(await row('p0@gmail.com')).toEqual({ name: 'Person 0', phone: '555-0', org: 'Friends' });
+    expect(await row('p2@gmail.com')).toEqual({ name: 'Person 2', phone: '555-2', org: null });
+
+    const tooMany = await importWorkspace(new Scoped(env.DB, w.workspaceId), { ...doc, contacts: Array.from({ length: 5001 }, () => ({})) }, { type: 'agent', id: w.userId, name: 'Owner' });
+    expect(tooMany).toContain('At most 5000 contacts');
+  });
+});
