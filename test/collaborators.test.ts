@@ -58,7 +58,8 @@ describe('collaborators', () => {
 
     const page = await (await w.browser.get('/tickets/1')).text();
     expect(page).not.toContain(`<option value="${id}"`);
-    expect(page).toContain('agent.eng2@example.com');
+    // Listed for @mentions (the invite names them "Agent eng2@example.com"; a handle holds no "@").
+    expect(page).toContain('&quot;h&quot;:&quot;agent.eng2example.com&quot;');
 
     expect((await w.browser.post('/tickets/1/update', { assignee: id })).status).toBe(400);
     const t = await env.DB.prepare('SELECT assignee_id FROM tickets WHERE workspace_id = ?1').bind(w.workspaceId).first<{ assignee_id: string | null }>();

@@ -24,11 +24,11 @@ export const FREEMAIL = new Set([
 /** Why a pattern can't be blocked (our own team, or a shared mail provider), or null if it can. */
 export async function blockRefusal(ws: Scoped, pattern: string): Promise<string | null> {
   if (pattern.startsWith('@') && FREEMAIL.has(pattern.slice(1))) return 'That is a shared mail provider; block the address instead.';
-  const own = await ws.first(
-    'SELECT id FROM users WHERE workspace_id = ?1 AND (email = ?2 OR email LIKE ?3)',
-    pattern,
-    pattern.startsWith('@') ? `%${pattern}` : '\u0000',
-  );
+  // Suffix match for a domain, without LIKE: D1 refuses LIKE patterns over 50
+  // bytes, and the long throwaway domains spam comes from exceed that.
+  const own = pattern.startsWith('@')
+    ? await ws.first('SELECT id FROM users WHERE workspace_id = ?1 AND substr(email, -length(?2)) = ?2', pattern)
+    : await ws.first('SELECT id FROM users WHERE workspace_id = ?1 AND email = ?2', pattern);
   return own ? 'That would block a member of your team.' : null;
 }
 

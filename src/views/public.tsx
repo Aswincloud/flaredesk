@@ -247,6 +247,8 @@ export function PortalTicket(p: {
   showBack: boolean;
   error?: string;
   notice?: string;
+  /** The reply the customer typed when it was refused (file too large, rate limit), so it isn't lost. */
+  draft?: string;
   /** CSAT state for this ticket: offer the rating inline while it's open. */
   survey?: 'none' | 'open' | 'rated';
 }) {
@@ -275,7 +277,7 @@ export function PortalTicket(p: {
         <form class="composer stack" method="post" action={`/p/${p.token}/t/${t.number}/reply`} enctype="multipart/form-data">
           <Csrf token={p.csrf} />
           <label>
-            {tr('portal.add_reply')} <textarea name="body" rows={5} required></textarea>
+            {tr('portal.add_reply')} <textarea name="body" rows={5} required>{p.draft ?? ''}</textarea>
           </label>
           <label>
             {tr('webform.attachments')} <input type="file" name="files" multiple />

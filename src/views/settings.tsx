@@ -1394,6 +1394,12 @@ export function DataPage(p: PageBase & { result?: ImportResult; backups?: Backup
             Imported {p.result.tickets} tickets ({p.result.messages} messages), {p.result.contacts} new contacts, {p.result.macros} macros and {p.result.articles}{' '}
             articles.
           </p>
+          {p.result.noRequester ? (
+            <p class="flash error">
+              {p.result.noRequester} {p.result.noRequester === 1 ? 'ticket has' : 'tickets have'} no requester: the value in the file was not an email address. If that is most of the file, the
+              requester column probably holds names; import a file with a <code>requester_email</code> (or <code>email</code>) column instead.
+            </p>
+          ) : null}
         </section>
       ) : null}
       <section class="card">

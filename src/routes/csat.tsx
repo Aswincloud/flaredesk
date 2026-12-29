@@ -22,7 +22,7 @@ async function load(c: AppContext): Promise<{ row: CsatRow; w: WorkspaceRow; num
   return w && t ? { row, w: forVisitor(w, c.req.header('Accept-Language')), number: t.number, subject: t.subject } : null;
 }
 
-function CsatPage({ c, w, number, subject, rating, error }: { c: AppContext; w: WorkspaceRow; number: number; subject: string; rating: string; error?: string }) {
+function CsatPage({ c, w, number, subject, rating, error, comment }: { c: AppContext; w: WorkspaceRow; number: number; subject: string; rating: string; error?: string; comment?: string }) {
   const tr = translator(w.locale);
   return (
     <PublicLayout title={tr('csat.title')} csrf={c.get('csrf')} lang={w.locale} w={w}>
@@ -43,7 +43,7 @@ function CsatPage({ c, w, number, subject, rating, error }: { c: AppContext; w: 
           </fieldset>
           <label>
             {tr('csat.comment')} <span class="muted small">{tr('csat.optional')}</span>
-            <textarea name="comment" rows={4} maxlength={MAX_CSAT_COMMENT}></textarea>
+            <textarea name="comment" rows={4} maxlength={MAX_CSAT_COMMENT}>{comment ?? ''}</textarea>
           </label>
           <button type="submit">{tr('csat.send')}</button>
         </form>
@@ -83,7 +83,7 @@ csat.post('/csat/:token', async (c) => {
   const rating = str(b['rating']);
   const comment = str(b['comment']).slice(0, MAX_CSAT_COMMENT);
   if (rating !== 'good' && rating !== 'bad') {
-    return c.html(<CsatPage c={c} w={x.w} number={x.number} subject={x.subject} rating="" error={translator(x.w.locale)('csat.choose')} />, 400);
+    return c.html(<CsatPage c={c} w={x.w} number={x.number} subject={x.subject} rating="" error={translator(x.w.locale)('csat.choose')} comment={comment} />, 400);
   }
   const ws = scoped(c.env.DB, x.row.workspace_id);
   const res = await ws.run(

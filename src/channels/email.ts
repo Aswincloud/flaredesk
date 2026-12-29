@@ -166,6 +166,23 @@ export function isAutomated(email: Email): boolean {
   );
 }
 
+/**
+ * A machine answering one of our mails for a person who is away: a vacation
+ * or out-of-office responder (RFC 3834 `Auto-Submitted: auto-replied`, or the
+ * older headers responders set). Narrower than isAutomated on purpose: list
+ * mail and `auto-generated` notices can carry a real person's answer (a
+ * shared mailbox behind a mailing list, another help desk's reply), and that
+ * must reopen a ticket as usual.
+ */
+export function isAutoReply(email: Email): boolean {
+  return (
+    header(email, 'auto-submitted').trim().toLowerCase().startsWith('auto-replied') ||
+    header(email, 'precedence').trim().toLowerCase() === 'auto_reply' ||
+    !!header(email, 'x-autoreply') ||
+    !!header(email, 'x-autorespond')
+  );
+}
+
 function messageIds(s: string | undefined): string[] {
   return (s ?? '').match(/<[^<>\s]+>/g) ?? [];
 }
@@ -312,6 +329,11 @@ export async function handleInbound(deps: Deps, input: InboundInput): Promise<In
         emailMessageId: messageId,
         attachments: files,
         silent: true,
+        // "I'm out of the office until Monday" answers nothing: it is filed on
+        // the ticket (and the assignee still hears of it), but a solved ticket
+        // stays solved and a snoozed or pending one keeps waiting, instead of
+        // every reply to an absent customer coming straight back as open.
+        ...(isAutoReply(email) ? { keepStatus: true } : {}),
       });
       if (isRequester && authentic && !ticket.requester_verified) {
         await ws.run('UPDATE tickets SET requester_verified = 1 WHERE workspace_id = ?1 AND id = ?2', ticket.id);

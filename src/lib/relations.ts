@@ -2,6 +2,7 @@ import type { Actor } from './audit';
 import { auditStmt } from './audit';
 import type { Deps, WorkspaceRow } from './context';
 import { newId, now, type Scoped } from './db';
+import { addCcs, listCcs } from './ccs';
 import { addMessage, createTicket, getContact, getTicketById, ticketTags, updateTicket, type MessageRow, type TicketRow } from './tickets';
 
 // Merge, split and "related" links between tickets of one workspace.
@@ -90,6 +91,7 @@ export async function mergeTickets(deps: Deps, ws: Scoped, w: WorkspaceRow, sour
   const unverified = (t: TicketRow) => t.channel === 'web' && !t.requester_verified;
   const unverifiedTarget = !otherRequester && unverified(target) && !unverified(source);
   const hide = otherRequester || unverifiedTarget;
+  const followers = await ws.all<{ user_id: string; created_at: number }>('SELECT user_id, created_at FROM ticket_followers WHERE workspace_id = ?1 AND ticket_id = ?2 LIMIT 100', source.id);
   await ws.batch([
     ws.prepare(
       'UPDATE messages SET ticket_id = ?2, public = CASE WHEN ?4 = 1 THEN 0 ELSE public END WHERE workspace_id = ?1 AND ticket_id = ?3',
@@ -99,10 +101,37 @@ export async function mergeTickets(deps: Deps, ws: Scoped, w: WorkspaceRow, sour
     ),
     ws.prepare('UPDATE attachments SET ticket_id = ?2 WHERE workspace_id = ?1 AND ticket_id = ?3', target.id, source.id),
     ...tags.map((tag) => ws.prepare('INSERT OR IGNORE INTO ticket_tags (workspace_id, ticket_id, tag) VALUES (?1, ?2, ?3)', target.id, tag)),
+    // The team's own records follow the conversation: who is watching it and
+    // the time already logged against it.
+    ...followers.map((f) => ws.prepare('INSERT OR IGNORE INTO ticket_followers (workspace_id, ticket_id, user_id, created_at) VALUES (?1, ?2, ?3, ?4)', target.id, f.user_id, f.created_at)),
+    ws.prepare('UPDATE time_entries SET ticket_id = ?2 WHERE workspace_id = ?1 AND ticket_id = ?3', target.id, source.id),
+    // Messages waiting to be sent would be dropped when the source closes.
+    // Internal notes always move; a customer reply moves only when it would
+    // still reach the customer it was written for.
+    ws.prepare('UPDATE scheduled_messages SET ticket_id = ?2 WHERE workspace_id = ?1 AND ticket_id = ?3 AND (public = 0 OR ?4 = 0)', target.id, source.id, hide ? 1 : 0),
     linkStmt(ws, source.id, target.id, 'merged_into'),
     auditStmt(ws, source.id, actor, 'merge', `into #${target.number}`),
     auditStmt(ws, target.id, actor, 'merge', `#${source.number} merged in`),
   ]);
+  // People copied on the source keep getting replies, unless its messages
+  // were hidden from this ticket's requester (then they are strangers here).
+  if (!hide) {
+    const targetContact = await getContact(ws, target.contact_id);
+    await addCcs(ws, target.id, await listCcs(ws, source.id), [targetContact?.email ?? '']);
+  }
+  // Replies scheduled for the other requester can't be sent from here: keep
+  // the text for the team instead of losing it when the source closes.
+  const stranded = await ws.all<{ id: string; author_name: string; body: string }>('SELECT id, author_name, body FROM scheduled_messages WHERE workspace_id = ?1 AND ticket_id = ?2 ORDER BY send_at', source.id);
+  for (const m of stranded) {
+    const claim = await ws.run('DELETE FROM scheduled_messages WHERE workspace_id = ?1 AND id = ?2', m.id);
+    if (!claim.meta.changes) continue;
+    await addMessage(deps, ws, w, target, {
+      body: `A reply ${m.author_name} had scheduled on #${source.number} was cancelled by the merge and not sent:\n\n${m.body}`,
+      public: false,
+      authorType: 'system',
+      actor,
+    });
+  }
   const sourceContact = source.contact_id !== target.contact_id ? await getContact(ws, source.contact_id) : null;
   await addMessage(deps, ws, w, target, {
     body:

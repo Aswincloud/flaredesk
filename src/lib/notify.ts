@@ -56,6 +56,20 @@ export async function listNotifications(ws: Scoped, userId: string, limit = 50):
 }
 
 /**
+ * The handle the composer inserts when a teammate is picked from the "@"
+ * list: the full name with dots for spaces, minus anything a handle can't
+ * hold ("Seán O'Brien (Billing)" → "seán.obrien.billing").
+ */
+export function mentionHandle(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '.')
+    .replace(/[^\p{L}\p{N}._-]/gu, '')
+    .replace(/^[._-]+|[._-]+$/g, '');
+}
+
+/**
  * Agents mentioned in a note: `@first-name`, `@full.name`/`@full-name`, or the
  * local part of their email. Case-insensitive; ambiguous first names notify
  * everyone who has that first name, which errs on the side of telling people.
@@ -67,7 +81,7 @@ export function mentionedMembers(text: string, members: Member[]): Member[] {
   return members.filter((m) => {
     const first = m.name.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
     const full = m.name.trim().toLowerCase();
-    const options = [first, norm(m.name), full.replace(/\s+/g, '.'), full.replace(/\s+/g, '-'), m.email.split('@')[0]!.toLowerCase()];
+    const options = [first, norm(m.name), full.replace(/\s+/g, '.'), full.replace(/\s+/g, '-'), mentionHandle(m.name), m.email.split('@')[0]!.toLowerCase()];
     return options.some((o) => o && handles.has(o));
   });
 }

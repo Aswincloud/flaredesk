@@ -83,8 +83,14 @@ publicRoutes.post('/w/:slug/new', async (c) => {
   const b = await c.req.parseBody({ all: true });
   const values = { name: str(b['name']).slice(0, 200), email: normEmail(str(b['email'])), subject: str(b['subject']), body: str(b['body']) };
   const csrf = c.get('csrf');
+  const ws = scoped(c.env.DB, w.id);
+  // Only fields marked public can be set from here.
+  const fields = await listFields(ws, true);
+  const fieldInput = fieldInputFromForm(b, fields);
+  const typedFields = () => Object.fromEntries(Object.entries(fieldInput).map(([k, v]) => [k, typeof v === 'string' ? v : '']));
   if (!(await rateLimit(c.env.DB, w.id, `webform:${clientIp(c.req.raw)}`, 5, 10 * 60 * 1000))) {
-    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={t_(w.locale, 'error.rate_limited')} />, 429);
+    // The whole form comes back, custom fields included, so "try again in a few minutes" costs no retyping.
+    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={t_(w.locale, 'error.rate_limited')} fields={fields} fieldValues={typedFields()} />, 429);
   }
   // Bots that fill the honeypot, and blocked senders, get a convincing success page and nothing else.
   if (str(b['website'])) return c.html(<WebFormDone w={w} number={0} link={`/w/${w.slug}/new`} />);
@@ -95,18 +101,13 @@ publicRoutes.post('/w/:slug/new', async (c) => {
   else if (!values.body) error = t_(w.locale, 'error.body');
   const files = await filesFrom(b['files']);
   if (!error && tooLarge(files)) error = t_(w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 });
-  const ws = scoped(c.env.DB, w.id);
-  // Only fields marked public can be set from here.
-  const fields = await listFields(ws, true);
-  const fieldInput = fieldInputFromForm(b, fields);
   for (const f of fields) {
     if (error || !(f.id in fieldInput)) continue;
     const r = normalizeValue(f, fieldInput[f.id]);
     if ('error' in r) error = r.error + '.';
   }
   if (error) {
-    const fv = Object.fromEntries(Object.entries(fieldInput).map(([k, v]) => [k, typeof v === 'string' ? v : '']));
-    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={error} fields={fields} fieldValues={fv} />, 400);
+    return c.html(<WebFormPage w={w} csrf={csrf} values={values} error={error} fields={fields} fieldValues={typedFields()} />, 400);
   }
 
   const deps = depsFrom(c);
@@ -316,7 +317,7 @@ function publicThread(p: PortalCtx, t: TicketRow) {
   ]);
 }
 
-async function renderPortalTicket(c: AppContext, p: PortalCtx, t: TicketRow, extra: { error?: string; notice?: string } = {}, status = 200) {
+async function renderPortalTicket(c: AppContext, p: PortalCtx, t: TicketRow, extra: { error?: string; notice?: string; draft?: string } = {}, status = 200) {
   const [[messages, attachments], survey] = await Promise.all([
     publicThread(p, t),
     p.ws.first<{ rating: string | null }>('SELECT rating FROM csat_ratings WHERE workspace_id = ?1 AND ticket_id = ?2', t.id),
@@ -369,9 +370,10 @@ publicRoutes.post('/p/:token/t/:n/reply', async (c) => {
   const body = str(b['body']);
   const files = await filesFrom(b['files']);
   if (!body) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_empty') }, 400);
-  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 }) }, 400);
+  // A refused reply is handed back in the form: retyping it is how customers give up.
+  if (tooLarge(files)) return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.attachments', { mb: MAX_ATTACHMENT_BYTES / 1024 / 1024 }), draft: body }, 400);
   if (!(await rateLimit(c.env.DB, p.w.id, `portal-reply:${p.tok.contact_id}`, 20, 10 * 60 * 1000))) {
-    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_rate') }, 429);
+    return renderPortalTicket(c, p, t, { error: t_(p.w.locale, 'error.reply_rate'), draft: body }, 429);
   }
   const contact = await getContact(p.ws, t.contact_id);
   // Blocking a sender drops their mail and web forms; a portal link they

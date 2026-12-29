@@ -104,7 +104,7 @@ export function validateRule(
   const conditions: Condition[] = [];
   for (const c of input.conditions.slice(0, MAX_ROWS)) {
     if (!c.field) continue;
-    if (!(c.field in CONDITION_FIELDS)) return 'Unknown condition.';
+    if (!Object.hasOwn(CONDITION_FIELDS, c.field)) return 'Unknown condition.';
     const v = c.value.trim();
     if (c.field === 'unassigned') {
       conditions.push({ field: c.field, value: '' });
@@ -127,7 +127,7 @@ export function validateRule(
   const actions: Action[] = [];
   for (const a of input.actions.slice(0, MAX_ROWS)) {
     if (!a.type) continue;
-    if (!(a.type in ACTION_TYPES)) return 'Unknown action.';
+    if (!Object.hasOwn(ACTION_TYPES, a.type)) return 'Unknown action.';
     const v = a.value.trim();
     if (a.type === 'set_priority' && !isPriority(v)) return 'Choose a priority for "Set priority".';
     if (a.type === 'set_status' && !isStatus(v)) return 'Choose a status for "Set status".';

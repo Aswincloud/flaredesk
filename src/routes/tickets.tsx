@@ -36,7 +36,7 @@ import { runRules } from '../lib/rules';
 import { addCcs, listCcs, MAX_CCS, removeCc } from '../lib/ccs';
 import { auditStmt } from '../lib/audit';
 import { fieldInputFromForm, fieldValues, listFields, normalizeValue, saveFieldValues } from '../lib/fields';
-import { snoozeTicket, snoozeUntil, unsnooze } from '../lib/snooze';
+import { snoozeTicket, snoozeUntil, unsnooze, workspaceTimeZone } from '../lib/snooze';
 import { listScheduled, scheduleMessage, sendDue } from '../lib/scheduled';
 import { startSideConversation } from '../lib/side';
 import { rateLimit } from '../lib/ratelimit';
@@ -258,7 +258,7 @@ async function threadData(ws: Scoped, ticketId: string) {
   return { messages, attachments };
 }
 
-async function renderTicket(c: AppContext, ticket: TicketRow, extra: { error?: string; notice?: string; status?: number } = {}) {
+async function renderTicket(c: AppContext, ticket: TicketRow, extra: { error?: string; notice?: string; status?: number; draft?: { body: string; note: boolean } } = {}) {
   const ws = c.get('ws');
   const [tags, thread, contact, members, activity, otherTickets, macros, links, rating, groups, fields, values, ccs, following, org, scheduled, articles, timeEntries] = await Promise.all([
     ticketTags(ws, ticket.id),
@@ -321,6 +321,7 @@ async function renderTicket(c: AppContext, ticket: TicketRow, extra: { error?: s
       timeEntries={timeEntries}
       {...(extra.error ? { error: extra.error } : {})}
       {...(extra.notice ? { notice: extra.notice } : {})}
+      {...(extra.draft ? { draft: extra.draft } : {})}
     />,
     (extra.status ?? 200) as 200,
   );
@@ -397,11 +398,14 @@ tickets.post('/tickets/:n{[0-9]+}/messages', async (c) => {
   if (isCollaborator(auth.role) && (!isNote || status || str(b['later']) || str(b['macro_tags']) || str(b['macro_assign']))) {
     return c.text('Collaborators can add internal notes only.', 403);
   }
+  // A refused message comes back in the composer: the browser's saved draft
+  // was cleared when the form was submitted, so this is the only copy left.
+  const draft = { body, note: isNote };
   if (!body) return renderTicket(c, ticket, { error: 'Write a message first.', status: 400 });
-  if (body.length > MAX_BODY) return renderTicket(c, ticket, { error: `Messages are limited to ${MAX_BODY.toLocaleString('en')} characters.`, status: 400 });
-  if (status && !isStatus(status)) return renderTicket(c, ticket, { error: 'Unknown status.', status: 400 });
+  if (body.length > MAX_BODY) return renderTicket(c, ticket, { error: `Messages are limited to ${MAX_BODY.toLocaleString('en')} characters.`, status: 400, draft });
+  if (status && !isStatus(status)) return renderTicket(c, ticket, { error: 'Unknown status.', status: 400, draft });
   if (tooLarge(files)) {
-    return renderTicket(c, ticket, { error: `Attachments are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each.`, status: 400 });
+    return renderTicket(c, ticket, { error: `Attachments are limited to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each. Your message is still below; attach the files again.`, status: 400, draft });
   }
   const deps = depsFrom(c);
   const actor = agentActor(auth);
@@ -413,9 +417,9 @@ tickets.post('/tickets/:n{[0-9]+}/messages', async (c) => {
   }
   const later = str(b['later']);
   if (later) {
-    const sendAt = snoozeUntil(later);
-    if (!sendAt) return renderTicket(c, ticket, { error: 'Choose when to send.', status: 400 });
-    if (files.length) return renderTicket(c, ticket, { error: 'Messages with attachments can only be sent now.', status: 400 });
+    const sendAt = snoozeUntil(later, Date.now(), workspaceTimeZone(auth.workspace));
+    if (!sendAt) return renderTicket(c, ticket, { error: 'Choose when to send.', status: 400, draft });
+    if (files.length) return renderTicket(c, ticket, { error: 'Messages with attachments can only be sent now.', status: 400, draft });
     await scheduleMessage(ws, ticket.id, { id: auth.user.id, name: auth.user.name }, text, !isNote, status && isStatus(status) ? status : null, sendAt);
     await auditStmt(ws, ticket.id, actor, 'scheduled', new Date(sendAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC').run();
     return c.redirect(`/tickets/${ticket.number}?scheduled=1`, 303);
@@ -733,7 +737,7 @@ tickets.post('/tickets/:n{[0-9]+}/snooze', async (c) => {
     return c.redirect(`/tickets/${ticket.number}`, 303);
   }
   if (ticket.status === 'solved' || ticket.status === 'closed') return renderTicket(c, ticket, { error: 'Solved and closed tickets cannot be snoozed.', status: 400 });
-  const until = snoozeUntil(str(b['preset']));
+  const until = snoozeUntil(str(b['preset']), Date.now(), workspaceTimeZone(auth.workspace));
   if (!until) return renderTicket(c, ticket, { error: 'Choose how long to snooze.', status: 400 });
   await snoozeTicket(depsFrom(c), ws, auth.workspace, ticket, until, agentActor(auth));
   return c.redirect(`/tickets/${ticket.number}?snoozed=1`, 303);

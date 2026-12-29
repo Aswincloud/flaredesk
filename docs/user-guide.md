@@ -81,7 +81,10 @@ ticket you'll see "Sam is viewing" or "Sam is replying…" above the thread.
 
 The sidebar has status, priority, group, assignee and tags (saved as you change
 them), custom-field **Details**, **Snooze** (park the ticket until later; it
-comes back on its own or when the requester replies), **Linked tickets** (link
+comes back on its own or when the requester replies; "tomorrow" and longer
+wake at 08:00 in your business-hours time zone, else 08:00 UTC, and so does
+*Send later*; an out-of-office auto-reply is filed on the ticket but does not
+wake or reopen it), **Linked tickets** (link
 related tickets, merge a duplicate into another ticket), and the requester panel
 with their other tickets, **CC** (people copied on replies) and **Mark as spam**.
 

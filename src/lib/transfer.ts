@@ -2,10 +2,11 @@ import type { Actor } from './audit';
 import { auditStmt } from './audit';
 import type { Scoped } from './db';
 import { newId, now } from './db';
-import { textToHtml, truncate } from './text';
+import { EMAIL_RE, normEmail, textToHtml, truncate } from './text';
 import { MAX_ENTRY_MINUTES } from './timetrack';
 import { fieldOptions, listFields, MAX_FIELDS, normalizeValue, saveFieldValues, type FieldRow } from './fields';
 import { createOrg, normDomain } from './orgs';
+import { FREEMAIL } from './blocklist';
 import {
   isPriority,
   isStatus,
@@ -24,10 +25,21 @@ import {
 // contacts, macros and articles to the current workspace with fresh ids and
 // numbers; it never overwrites existing data.
 
+/**
+ * A requester address from an import file, or '' when it isn't one. Other
+ * tools' exports put names or ids in a "requester" column; stored as an
+ * address, every reply to that "contact" would be mail that cannot be sent.
+ */
+function importedEmail(v: unknown): string {
+  const e = typeof v === 'string' ? normEmail(v) : '';
+  return EMAIL_RE.test(e) ? e : '';
+}
+
 export const EXPORT_FORMAT = 'flaredesk-export';
 // ~4 D1 queries per ticket; bounded so one request stays inside D1's
 // per-invocation query limit (split bigger exports into several files).
 export const MAX_IMPORT_TICKETS = 200;
+export const MAX_IMPORT_CONTACTS = 5000;
 
 const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
 const ms = (s: unknown): number | null => {
@@ -125,6 +137,8 @@ export interface ImportResult {
   contacts: number;
   macros: number;
   articles: number;
+  /** Tickets whose requester value was not an email address; imported without a requester. */
+  noRequester: number;
 }
 
 const s = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -136,7 +150,9 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
   if (d['format'] !== EXPORT_FORMAT || d['version'] !== 1) return `Not a ${EXPORT_FORMAT} v1 file.`;
   const tickets = Array.isArray(d['tickets']) ? (d['tickets'] as Record<string, unknown>[]) : [];
   if (tickets.length > MAX_IMPORT_TICKETS) return `At most ${MAX_IMPORT_TICKETS} tickets per import; split the file.`;
-  const result: ImportResult = { tickets: 0, messages: 0, contacts: 0, macros: 0, articles: 0 };
+  const contactRows = Array.isArray(d['contacts']) ? (d['contacts'] as Record<string, unknown>[]) : [];
+  if (contactRows.length > MAX_IMPORT_CONTACTS) return `At most ${MAX_IMPORT_CONTACTS} contacts per import; split the file.`;
+  const result: ImportResult = { tickets: 0, messages: 0, contacts: 0, macros: 0, articles: 0, noRequester: 0 };
 
   const users = await ws.all<{ id: string; email: string }>('SELECT id, email FROM users WHERE workspace_id = ?1');
   const userByEmail = new Map(users.map((u) => [u.email.toLowerCase(), u.id]));
@@ -180,13 +196,42 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
       await ws.run('UPDATE organizations SET sla_percent = ?2 WHERE workspace_id = ?1 AND name = ?3 AND sla_percent IS NULL', pct, name);
     }
   }
-  const orgByName = new Map((await ws.all<{ id: string; name: string }>('SELECT id, name FROM organizations WHERE workspace_id = ?1')).map((o) => [o.name, o.id]));
-  for (const c of Array.isArray(d['contacts']) ? (d['contacts'] as Record<string, unknown>[]) : []) {
-    if (!c || typeof c !== 'object' || !s(c['email'], 320)) continue;
-    const contact = await upsertContact(ws, { email: s(c['email'], 320), name: s(c['name'], 200) || null, phone: s(c['phone'], 50) || null });
-    const orgId = orgByName.get(s(c['organization'], 100));
-    if (orgId) await ws.run('UPDATE contacts SET organization_id = ?2 WHERE workspace_id = ?1 AND id = ?3 AND organization_id IS NULL', orgId, contact.id);
+  // Contacts go in as upserts in batches: a query or three per contact (as the
+  // ticket path does) runs an ordinary address book past D1's per-request
+  // query limit and stops the import half-way.
+  const orgs = await ws.all<{ id: string; name: string; domain: string | null }>('SELECT id, name, domain FROM organizations WHERE workspace_id = ?1');
+  const orgByName = new Map(orgs.map((o) => [o.name, o.id]));
+  const orgByDomain = new Map(orgs.filter((o) => o.domain).map((o) => [o.domain as string, o.id]));
+  const people = new Map<string, { name: string | null; phone: string | null; org: string | null }>();
+  for (const c of contactRows) {
+    if (!c || typeof c !== 'object') continue;
+    const email = importedEmail(c['email']);
+    if (!email) continue;
+    const seen = people.get(email);
+    const name = s(c['name'], 200).trim() || null;
+    const phone = s(c['phone'], 50).trim() || null;
+    const org = orgByName.get(s(c['organization'], 100)) ?? null;
+    people.set(email, { name: seen?.name ?? name, phone: seen?.phone ?? phone, org: seen?.org ?? org });
   }
+  const contactStmts = [...people].map(([email, p]) => {
+    const domain = email.split('@')[1] ?? '';
+    // As everywhere else: a new contact joins the organization that owns its
+    // mail domain; the organization named in the file fills in otherwise.
+    // Existing contacts only have blanks filled, never overwritten.
+    const byDomain = FREEMAIL.has(domain) ? null : (orgByDomain.get(domain) ?? null);
+    return ws.prepare(
+      `INSERT INTO contacts (workspace_id, id, name, email, phone, created_at, organization_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       ON CONFLICT (workspace_id, email) DO UPDATE SET name = COALESCE(name, excluded.name), phone = COALESCE(phone, excluded.phone), organization_id = COALESCE(organization_id, ?8)`,
+      newId(),
+      p.name,
+      email,
+      p.phone,
+      now(),
+      byDomain ?? p.org,
+      p.org,
+    );
+  });
+  for (let i = 0; i < contactStmts.length; i += 90) await ws.batch(contactStmts.slice(i, i + 90));
 
   for (const t of tickets) {
     if (!t || typeof t !== 'object') continue;
@@ -194,7 +239,9 @@ export async function importWorkspace(ws: Scoped, doc: unknown, actor: Actor): P
     const status = isStatus(t['status'] as string) ? (t['status'] as string) : 'open';
     const priority = isPriority(t['priority'] as string) ? (t['priority'] as string) : 'normal';
     const channel = ['email', 'web', 'api', 'chatwoot'].includes(t['channel'] as string) ? (t['channel'] as string) : 'api';
-    const contact = s(t['requester_email'], 320) ? await upsertContact(ws, { email: s(t['requester_email'], 320) }) : null;
+    const requester = importedEmail(t['requester_email']);
+    const contact = requester ? await upsertContact(ws, { email: requester }) : null;
+    if (!requester && s(t['requester_email'], 320).trim()) result.noRequester++;
     const assigneeUser = userByEmail.get(s(t['assignee_email'], 320).toLowerCase()) ?? null;
     const assignee = assigneeUser && !collaborators.has(assigneeUser) ? assigneeUser : null;
     const groupId = groupByName.get(s(t['group'], 60)) ?? null;

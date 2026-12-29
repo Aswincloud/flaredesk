@@ -1,4 +1,5 @@
-import type { Actor } from './audit';
+import { SYSTEM, type Actor } from './audit';
+import { notificationStmt } from './notify';
 import type { Deps, WorkspaceRow } from './context';
 import { newId, now, type Scoped } from './db';
 import { addMessage, getTicketById, isStatus, updateTicket } from './tickets';
@@ -59,8 +60,24 @@ export async function sendDue(deps: Deps, ws: Scoped, w: WorkspaceRow, at: numbe
     const claim = await ws.run('DELETE FROM scheduled_messages WHERE workspace_id = ?1 AND id = ?2', m.id);
     if (!claim.meta.changes) continue;
     const ticket = await getTicketById(ws, m.ticket_id);
-    if (!ticket || ticket.status === 'closed') continue;
+    if (!ticket) continue;
     const actor: Actor = { type: 'agent', id: m.author_id, name: m.author_name };
+    if (ticket.status === 'closed') {
+      // Not sent, but not thrown away unseen either: the text stays on the
+      // ticket and its author is told.
+      try {
+        await addMessage(deps, ws, w, ticket, {
+          body: `A ${m.public ? 'reply' : 'note'} ${m.author_name} had scheduled was not sent because the ticket is closed:\n\n${m.body}`,
+          public: false,
+          authorType: 'system',
+          actor: SYSTEM,
+        });
+        await notificationStmt(ws, m.author_id, ticket.id, 'reply', `Your scheduled ${m.public ? 'reply' : 'note'} on #${ticket.number} was not sent: the ticket is closed.`).run();
+      } catch (e) {
+        console.error('scheduled message on a closed ticket could not be recorded', m.id, e);
+      }
+      continue;
+    }
     try {
       const r = await addMessage(deps, ws, w, ticket, { body: m.body, public: !!m.public, authorType: 'agent', actor });
       sent++;
